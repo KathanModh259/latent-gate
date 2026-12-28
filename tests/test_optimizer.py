@@ -318,3 +318,67 @@ def test_filler_never_touches_protected_spans():
     out = optimize(text).text
     assert "`please --kindly`" in out and '"could you please"' in out
     assert out.startswith("Run ")
+
+
+# ---------------------------------------------------------------- nothing lost silently
+
+
+def _log(i, rest):
+    return f"2026-10-08 09:{i // 60:02d}:{i % 60:02d} {rest}"
+
+
+@pytest.mark.parametrize("fmt", ['reason="{}"', "GET https://x.io/{} failed", "reason='{}'"])
+def test_different_quoted_errors_and_urls_are_never_folded_together(fmt):
+    errors = ["disk-full", "refused", "oom", "denied", "checksum", "disk-full"]
+    out = optimize("\n".join(_log(i, "ERROR " + fmt.format(e)) for i, e in enumerate(errors))).text
+    assert all(e in out for e in errors)
+
+
+def test_same_shaped_quoted_log_lines_still_fold():
+    r = optimize("\n".join(_log(i, f'ERROR job {i} failed: reason="timeout"') for i in range(50)))
+    assert "48 similar lines" in r.text and "\ue000" not in r.text
+
+
+def test_rare_value_keeps_its_line_and_is_counted():
+    status = {150: 500, 200: 500, 210: 503}
+    lines = [_log(i, f"INFO GET /o/{1000 + i} status={status.get(i, 200)}") for i in range(300)]
+    r = optimize("\n".join(lines))
+    assert lines[150] in r.text and lines[210] in r.text
+    assert "status=200×58/500×1" in r.text  # the second 500 is counted, not hidden
+    assert r.savings_pct > 90
+
+
+def test_clock_rollover_is_not_a_rare_value():
+    r = optimize("\n".join(_log(i, f"INFO tick {i}") for i in range(50, 65)))
+    assert len(r.text.splitlines()) == 3
+
+
+@pytest.mark.parametrize("level", ["lossless", "balanced"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "SEP = 'a    b'\nMSG = 'could you please wait'",
+        "```\nx1 = f(1)\nx2 = f(2)\nx3 = f(3)\n```",
+        "```python\ns = '''a\n\n\n\nb   \n'''\n```",
+        "id\tname\tcity\n1\t\tPune",  # an empty TSV cell
+    ],
+)
+def test_pasted_code_and_tables_unchanged(text, level):
+    assert optimize(text, level=level).text == text
+
+
+def test_lossless_keeps_column_alignment():
+    text = "NAME    READY   STATUS\nweb-1   1/1     Running"
+    assert optimize(text, level="lossless").text == text
+
+
+def test_repeated_code_paragraph_is_kept():
+    block = "    if x is None:\n        raise ValueError(x, y, z, 1)"
+    text = f"def a(x):\n\n{block}\n\ndef b(x):\n\n{block}"
+    assert optimize(text, level="lossless").text == text
+
+
+def test_source_files_are_untouched_unless_selecting():
+    text = "# please keep  this\nkey: |\n  Please run.\n\n\n\n  Thanks!\n"
+    for level in ("lossless", "balanced"):
+        assert TokenOptimizer(level).optimize(text, source=True).text == text

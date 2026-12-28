@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Different errors were folded into one line**: log lines whose quoted text or URLs differed
+  (`reason="disk full"` / `reason="OOM killed"`) counted as "similar", so the distinct values
+  vanished. Lines are now compared by their real content
+- **Rare values were blurred into a range**: one `status=500` among 200s became `200…500`. The
+  first line showing each rare value is now kept, and fields with few values show counts
+  (`status=200×58/500×1`)
+- **`lossless` changed content**: it squeezed spaces inside single-quoted strings, tables and
+  code, and removed blank lines and trailing spaces inside fenced code. Unlabelled fences are
+  now treated as logs only when most lines look like logs
+- **Filler removal edited code**: unfenced code and single-quoted strings are left alone, and
+  `read_file_optimized` returns source/config files unchanged unless `aggressive` or
+  `max_tokens` is used
+- Empty TSV cells, repeated code paragraphs and Unicode joiners (emoji, Persian, Indic) are kept
+
 ### Changed
 
 - Website rebuilt around a real in-browser demo: the published latent-gate package runs via

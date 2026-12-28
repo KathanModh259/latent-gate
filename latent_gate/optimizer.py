@@ -6,10 +6,12 @@ budget) asks for them:
 
   1. protect   Lock fenced code, inline code, URLs and quoted strings behind
                placeholders so no later stage can alter them.
-  2. lossless  Normalize whitespace/Unicode, strip ANSI codes, minify JSON
-               (whitespace only — number and string spellings are untouched),
-               fold exact-duplicate lines and paragraphs.
-  3. collapse  Fold runs of log lines that differ only in numbers/ids.
+  2. lossless  Drop trailing whitespace and repeated blank lines, strip ANSI
+               codes, minify JSON (whitespace only — number and string spellings
+               are untouched), fold exact-duplicate lines and paragraphs.
+  3. collapse  Fold runs of log lines that differ only in numbers/ids. Lines
+               whose words, quoted text or URLs differ are never folded together,
+               and the first line with a rare value (one 500 among 200s) is kept.
   4. filler    Remove politeness/hedging phrases inside sentences.
   5. select    Only when over a token budget: keep the sentences most relevant
                to the question (BM25 + requirement cues), in original order.
@@ -26,12 +28,19 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Callable, List, Optional, Sequence, Tuple
 
 LEVELS = ("lossless", "balanced", "aggressive")
 DEFAULT_AGGRESSIVE_RATIO = 0.5
+
+# Files where whitespace, repetition and "please" can all be meaningful
+SOURCE_SUFFIXES = frozenset(""".py .pyi .js .jsx .mjs .cjs .ts .tsx .java .kt .scala .go .rs .c .h
+    .cc .cpp .hpp .cs .swift .rb .php .pl .lua .r .jl .dart .ex .exs .hs .sql .sh .bash .zsh .ps1
+    .bat .cmd .css .scss .less .html .htm .xml .svg .vue .svelte .yaml .yml .toml .ini .cfg .conf
+    .env .properties .tf .proto .graphql .gradle .cmake .diff .patch""".split())
 
 # ============================================================================
 # Token counting
@@ -183,7 +192,7 @@ _WORDY = [
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:!?])(?=\s|$)")  # not ".env", ":8080"
 _DUP_COMMA_RE = re.compile(r",(?:\s*,)+")
 _COMMA_BEFORE_END_RE = re.compile(r",\s*([.!?])")
-_MULTI_SPACE_RE = re.compile(r"(?<=\S)[ \t]{2,}")
+_MULTI_SPACE_RE = re.compile(r"(?<=\S) {2,}")
 
 
 def strip_filler_phrases(line: str) -> str:
@@ -234,7 +243,8 @@ _PH_RE = re.compile(f"{_PH_OPEN}(\\d+){_PH_CLOSE}")
 _FENCE_RE = re.compile(r"(?ms)^[ \t]*(```|~~~)[^\n]*\n.*?^[ \t]*\1[ \t]*$")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 _QUOTE_RE = re.compile(r'"[^"\n]{1,300}"')
-_LOG_FENCE_LANGS = {"", "log", "logs", "text", "txt", "console", "output", "stderr", "stdout"}
+_SINGLE_QUOTE_RE = re.compile(r"(?<![\w'])'[^'\n]{1,300}'(?![\w'])")  # not apostrophes
+_LOG_FENCE_LANGS = {"log", "logs", "text", "txt", "console", "output", "stderr", "stdout"}
 _JSON_FENCE_LANGS = {"json", "jsonc", "json5"}
 
 
@@ -300,19 +310,21 @@ def _minify_json_spans(text: str, vault: Optional[_Vault]) -> str:
 
 
 def _clean_fence(block: str, level: str) -> str:
-    """Lossless cleanup inside a fenced block; log-style fences also get run collapsing."""
+    """Compact fenced JSON and logs; any other fence is code and returned untouched."""
     lines = block.split("\n")
     opener, closer, body = lines[0], lines[-1], lines[1:-1]
     lang = opener.strip().lstrip("`~").strip().lower()
-    body = [ln.rstrip() for ln in body]
-    body = _collapse_blank_runs(body, keep=1)
-    if lang in _JSON_FENCE_LANGS or (lang == "" and body and body[0].lstrip()[:1] in "{["):
-        joined = "\n".join(body)
-        mini = _minify_json_spans(joined, None)
-        body = mini.split("\n")
-    if lang in _LOG_FENCE_LANGS:
+    filled = [ln for ln in body if ln.strip()]
+    if lang in _JSON_FENCE_LANGS or (lang == "" and filled and filled[0].lstrip()[0] in "{["):
+        mini = _minify_json_spans("\n".join(body), None)
+        return "\n".join([opener, mini, closer])
+    if lang in _LOG_FENCE_LANGS or (
+        lang == "" and 2 * sum(bool(_LOG_LINE_RE.search(ln)) for ln in filled) > len(filled)
+    ):
+        body = _collapse_blank_runs([ln.rstrip() for ln in body], keep=1)
         body = _collapse_line_runs(body, templated=level != "lossless", all_lines_are_logs=True)
-    return "\n".join([opener.rstrip(), *body, closer.rstrip()])
+        return "\n".join([opener.rstrip(), *body, closer.rstrip()])
+    return block
 
 
 def _protect(text: str, vault: _Vault, level: str) -> str:
@@ -331,7 +343,8 @@ def _protect(text: str, vault: _Vault, level: str) -> str:
         return vault.lock(url[: len(url) - trail]) + url[len(url) - trail :]
 
     text = _URL_RE.sub(_lock_url, text)
-    return _QUOTE_RE.sub(lambda m: vault.lock(m.group(0)), text)
+    text = _QUOTE_RE.sub(lambda m: vault.lock(m.group(0)), text)
+    return _SINGLE_QUOTE_RE.sub(lambda m: vault.lock(m.group(0)), text)
 
 
 # ============================================================================
@@ -339,8 +352,8 @@ def _protect(text: str, vault: _Vault, level: str) -> str:
 # ============================================================================
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-_INVISIBLE_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
-_INNER_SPACES_RE = re.compile(r"(?<=\S)[ \t]{2,}(?=\S)")
+_INVISIBLE_RE = re.compile("[\u200b\u2060\ufeff\u00ad]")  # joiners (200c/d) carry meaning
+_INNER_SPACES_RE = re.compile(r"(?<=\S) {2,}(?=\S)")  # not tabs: "a\\t\\tb" is an empty TSV cell
 _LOG_LINE_RE = re.compile(
     r"\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b"
     r"|^\s*\[?\d{4}-\d{2}-\d{2}"
@@ -361,10 +374,15 @@ def _pre_normalize(text: str) -> str:
     return text.replace("\u00a0", " ")
 
 
-def _normalize_prose(text: str) -> str:
-    """Whitespace cleanup that preserves leading indentation (unfenced code stays valid)."""
-    lines = [_INNER_SPACES_RE.sub(" ", ln.rstrip()) for ln in text.split("\n")]
-    return "\n".join(_collapse_blank_runs(lines, keep=1)).strip()
+def _normalize_prose(text: str, inner_spaces: bool = True) -> str:
+    """
+    Whitespace cleanup that preserves leading indentation (unfenced code stays valid).
+    `inner_spaces` also squeezes space runs inside prose lines (alignment is lost).
+    """
+    lines = [ln.rstrip() for ln in text.split("\n")]
+    if inner_spaces:
+        lines = [ln if _CODE_LINE_RE.search(ln) else _INNER_SPACES_RE.sub(" ", ln) for ln in lines]
+    return "\n".join(_collapse_blank_runs(lines, keep=1)).strip("\n")
 
 
 def _collapse_blank_runs(lines: List[str], keep: int) -> List[str]:
@@ -377,72 +395,121 @@ def _collapse_blank_runs(lines: List[str], keep: int) -> List[str]:
 
 
 def _collapse_line_runs(
-    lines: List[str], templated: bool, all_lines_are_logs: bool = False
+    lines: List[str],
+    templated: bool,
+    all_lines_are_logs: bool = False,
+    vault: Optional[_Vault] = None,
 ) -> List[str]:
     """
     Fold consecutive repeats. Exact repeats become `line [×N]` (lossless).
-    With `templated`, runs of 3+ LOG lines differing only in numbers/ids keep
-    first and last. Never applied to non-log prose: a list like
+    With `templated`, runs of 3+ LOG lines differing only in numbers/ids are
+    folded by `_fold_run`. Never applied to non-log prose: a list like
     "req 1..req 8" must not be folded.
+
+    Lines are compared with protected spans restored: placeholders are numbered,
+    so comparing them would make different quoted errors or URLs look alike.
     """
+    raw = [vault.restore(ln) for ln in lines] if vault else lines
     out, i = [], 0
     while i < len(lines):
-        line = lines[i]
+        line = raw[i]
+        is_log = all_lines_are_logs or bool(_LOG_LINE_RE.search(line))
         j = i + 1
-        while j < len(lines) and lines[j] == line and line.strip():
-            j += 1
+        if is_log or not _CODE_LINE_RE.search(line):  # repeated code must stay valid code
+            while j < len(lines) and raw[j] == line and line.strip():
+                j += 1
         if j - i >= 2:
-            out.append(f"{line} [×{j - i}]")
+            out.append(f"{lines[i]} [×{j - i}]")
             i = j
             continue
-        is_log = all_lines_are_logs or bool(_LOG_LINE_RE.search(line))
         if templated and is_log and len(line.strip()) >= 12:
             key = _TEMPLATE_RE.sub("#", line.strip())
-            j = i + 1
-            while j < len(lines) and _TEMPLATE_RE.sub("#", lines[j].strip()) == key:
+            while j < len(lines) and _TEMPLATE_RE.sub("#", raw[j].strip()) == key:
                 j += 1
             if j - i >= 3:
-                out.extend([line, _summarize_run(lines[i + 1 : j - 1]), lines[j - 1]])
+                out.extend(_fold_run(lines[i:j], raw[i:j]))
                 i = j
                 continue
-        out.append(line)
+        out.append(lines[i])
         i += 1
     return out
 
 
-_SLOT_LABEL_RE = re.compile(r"[\w\-=:/.]*$")
+_SLOT_LABEL_RE = re.compile(r"(?:\w+ )?[\w\-=:/.]*$")  # "id=" or, before a space, "order "
+_LEAD_TIME_RE = re.compile(
+    r"^\W*(?:\d{4}-\d{2}-\d{2}[T ]?|[A-Z][a-z]{2} +\d{1,2} )?(?:\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)?"
+)
+_MAX_RARE_VALUES = 8  # a field with more distinct values than this is a measurement, not a state
+_DOMINANT_SHARE = 0.8
 
 
-def _summarize_run(run: List[str], max_fields: int = 4) -> str:
+def _fold_run(lines: List[str], raw: List[str]) -> List[str]:
     """
-    Describe folded log lines by the range of each field that varies, with its label:
-    "[… 58 similar lines: id=5001…5058, worker-1…3 …]". Keeps what changed, drops repetition.
+    Fold same-shaped log lines, keeping the first, the last, and the first line showing
+    each rare value of a field that is otherwise nearly constant (one status=500 among 200s).
+    `raw` is `lines` with protected spans restored.
     """
-    first = run[0].strip()
-    matches = list(_TEMPLATE_RE.finditer(first))
-    slot_values = [[m.group() for m in _TEMPLATE_RE.finditer(ln.strip())] for ln in run]
-    fields = []
-    for k, m in enumerate(matches):
-        vals = [s[k] for s in slot_values if len(s) > k]
-        if len(set(vals)) == 1:
+    first = raw[0].strip()
+    slots = list(_TEMPLATE_RE.finditer(first))
+    values = [_TEMPLATE_RE.findall(ln.strip()) for ln in raw]
+    time_end = _LEAD_TIME_RE.match(first).end()  # the lines kept on both sides show the time
+    fields, keep = [], {0, len(raw) - 1}
+    for k, m in enumerate(slots):
+        if m.start() < time_end:
             continue
-        if all(v.isdigit() for v in vals):
-            lo, hi = min(vals, key=int), max(vals, key=int)
+        counts = Counter(v[k] for v in values)
+        if len(counts) == 1:
+            continue
+        top, top_n = counts.most_common(1)[0]
+        rare = top_n >= _DOMINANT_SHARE * len(raw) and len(counts) <= _MAX_RARE_VALUES
+        if rare:
+            seen = {top}
+            for idx, v in enumerate(values):
+                if v[k] not in seen:
+                    seen.add(v[k])
+                    keep.add(idx)
+        fields.append((k, _SLOT_LABEL_RE.search(first[: m.start()]).group(), rare))
+
+    out, prev = [], -1
+    for idx in sorted(keep):
+        gap = values[prev + 1 : idx]
+        if len(gap) == 1:
+            out.append(lines[idx - 1])
+        elif gap:
+            out.append(_summarize_gap(gap, fields))
+        out.append(lines[idx])
+        prev = idx
+    return out
+
+
+def _summarize_gap(gap: List[List[str]], fields, max_fields: int = 6) -> str:
+    """
+    "[… 58 similar lines: id=5001…5058, status=200×57/500×1 …]": counts for a field with
+    a few values, otherwise its range.
+    """
+    parts = []
+    for k, label, rare in fields:
+        counts = Counter(v[k] for v in gap)
+        vals = sorted(counts, key=lambda v: (int(v), v)) if all(map(str.isdigit, counts)) else None
+        if len(counts) == 1:
+            continue
+        if rare or len(counts) <= min(4, len(gap) // 2):
+            parts.append(label + "/".join(f"{v}×{counts[v]}" for v in vals or sorted(counts)))
+        elif vals:
+            parts.append(f"{label}{vals[0]}…{vals[-1]}")
         else:
-            lo, hi = vals[0], vals[-1]
-        label = _SLOT_LABEL_RE.search(first[: m.start()]).group()
-        fields.append(f"{label}{lo}…{hi}")
-        if len(fields) == max_fields:
-            break
-    detail = f": {', '.join(fields)}" if fields else ""
-    return f"[… {len(run)} similar lines{detail} …]"
+            parts.append(f"{label}{gap[0][k]}…{gap[-1][k]}")
+    if len(parts) > max_fields:
+        parts[max_fields:] = [f"{len(parts) - max_fields} more fields vary"]
+    detail = f": {', '.join(parts)}" if parts else ""
+    return f"[… {len(gap)} similar lines{detail} …]"
 
 
 def _drop_duplicate_paragraphs(text: str) -> str:
     seen, out = set(), []
     for para in text.split("\n\n"):
         key = para.strip()
-        if len(key) >= 40 and key in seen:
+        if len(key) >= 40 and key in seen and not _is_code(para):
             continue
         seen.add(key)
         out.append(para)
@@ -451,7 +518,14 @@ def _drop_duplicate_paragraphs(text: str) -> str:
 
 _CODE_LINE_RE = re.compile(
     r"^(\t| {4,})|[;{}]\s*$|^\s*(def|class|import|from|return|if|for|while|const|let|var|function)\b"
+    r"|^\s*[\w.\[\]]+ *[-+*/|]?:?= *\S"
 )
+
+
+def _is_code(block: str) -> bool:
+    """At least half the lines look like code: pasted without a fence, so leave it alone."""
+    lines = [ln for ln in block.split("\n") if ln.strip()]
+    return 2 * sum(bool(_CODE_LINE_RE.search(ln)) for ln in lines) >= max(len(lines), 1)
 
 
 # Sentences that are *entirely* social niceties. Anchored on both ends, so a sentence
@@ -476,14 +550,19 @@ def _drop_pleasantries(line: str) -> str:
 
 
 def _apply_filler(text: str) -> str:
-    out = []
-    for ln in text.split("\n"):
-        if ln.strip() and not _CODE_LINE_RE.search(ln):
-            ln = strip_filler_phrases(_drop_pleasantries(ln))
-            if not ln.strip():
-                continue
-        out.append(ln)
-    return "\n".join(out)
+    blocks = []
+    for block in text.split("\n\n"):
+        if not _is_code(block):
+            out = []
+            for ln in block.split("\n"):
+                if ln.strip() and not _CODE_LINE_RE.search(ln):
+                    ln = strip_filler_phrases(_drop_pleasantries(ln))
+                    if not ln.strip():
+                        continue
+                out.append(ln)
+            block = "\n".join(out)
+        blocks.append(block)
+    return "\n\n".join(blocks)
 
 
 # ============================================================================
@@ -740,6 +819,8 @@ class TokenOptimizer:
       aggressive  + question-aware sentence selection to `target_ratio` (default 0.5)
 
     `max_tokens` (any level) enables selection whenever the text is over budget.
+    `source=True` marks the text as a source/config file: it is returned unchanged
+    unless selection runs, because any edit could change what the file means.
     """
 
     def __init__(self, level: str = "balanced", counter: Optional[Callable[[str], int]] = None):
@@ -749,9 +830,14 @@ class TokenOptimizer:
         self.counter = counter or count_tokens
 
     def optimize(
-        self, text: str, question: str = "", max_tokens: int = 0, target_ratio: float = 0.0
+        self,
+        text: str,
+        question: str = "",
+        max_tokens: int = 0,
+        target_ratio: float = 0.0,
+        source: bool = False,
     ) -> OptimizationResult:
-        return self._run([text], [None], question, max_tokens, target_ratio)
+        return self._run([text], [None], question, max_tokens, target_ratio, source)
 
     def optimize_documents(
         self,
@@ -767,7 +853,9 @@ class TokenOptimizer:
 
     # ------------------------------------------------------------------
 
-    def _run(self, texts, labels, question, max_tokens, target_ratio) -> OptimizationResult:
+    def _run(
+        self, texts, labels, question, max_tokens, target_ratio, source=False
+    ) -> OptimizationResult:
         original = "\n\n".join(f"{lb}: {t}" if lb else t for lb, t in zip(labels, texts))
         original_tokens = self.counter(original)
         vault, stages = _Vault(), []
@@ -775,19 +863,23 @@ class TokenOptimizer:
         def measure(stage: str, secs: List[str]) -> None:
             stages.append((stage, self.counter(vault.restore(self._join(secs, labels)))))
 
-        secs = [_pre_normalize(t) for t in texts]
-        secs = [_normalize_prose(_protect(t, vault, self.level)) for t in secs]
-        secs = [
-            _drop_duplicate_paragraphs(
-                "\n".join(_collapse_line_runs(s.split("\n"), templated=self.level != "lossless"))
-            )
-            for s in secs
-        ]
-        measure("lossless" if self.level == "lossless" else "lossless+collapse", secs)
-
-        if self.level != "lossless":
-            secs = [_normalize_prose(_apply_filler(s)) for s in secs]
-            measure("filler", secs)
+        lossy = self.level != "lossless"
+        if source:
+            secs = list(texts)
+            measure("source", secs)
+        else:
+            secs = [_protect(_pre_normalize(t), vault, self.level) for t in texts]
+            secs = [_normalize_prose(t, inner_spaces=lossy) for t in secs]
+            secs = [
+                _drop_duplicate_paragraphs(
+                    "\n".join(_collapse_line_runs(s.split("\n"), templated=lossy, vault=vault))
+                )
+                for s in secs
+            ]
+            measure("lossless+collapse" if lossy else "lossless", secs)
+            if lossy:
+                secs = [_normalize_prose(_apply_filler(s)) for s in secs]
+                measure("filler", secs)
 
         if not max_tokens and self.level == "aggressive":
             target_ratio = target_ratio or DEFAULT_AGGRESSIVE_RATIO
@@ -797,7 +889,7 @@ class TokenOptimizer:
             secs, dropped = _select(secs, labels, question, budget, vault, self.counter)
             measure("select", secs)
 
-        result_text = vault.restore(self._join(secs, labels)).strip()
+        result_text = vault.restore(self._join(secs, labels)).strip("\n")
         optimized_tokens = self.counter(result_text)
         if optimized_tokens >= original_tokens:  # never make a prompt bigger
             result_text, optimized_tokens = original, original_tokens

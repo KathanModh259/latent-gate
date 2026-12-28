@@ -37,14 +37,14 @@ A 400-line error log, read through LatentGate (`balanced`, measured with `tiktok
 
 ```text
 BEFORE  13,641 tokens
-2026-10-08 09:00:00 ERROR order 10000 failed: payment gateway timeout after 2982ms (retry 1/3)
+2026-10-08 09:00:00 ERROR order 10000 failed: payment gateway timeout after 3019ms (retry 1/3)
 ... 398 more lines in the same shape ...
 
 AFTER   145 tokens  (98.9% saved)
 2026-10-08 09:00:00 INFO app started, 3 workers
-2026-10-08 09:00:00 ERROR order 10000 failed: payment gateway timeout after 2982ms (retry 1/3)
-[… 398 similar lines: order 10001…10398, 2900…3100 ms …]
-2026-10-08 09:06:39 ERROR order 10399 failed: payment gateway timeout after 3030ms (retry 1/3)
+2026-10-08 09:00:00 ERROR order 10000 failed: payment gateway timeout after 3019ms (retry 1/3)
+[… 398 similar lines: order 10001…10398, after 2900…3099, retry 1×132/2×133/3×133 …]
+2026-10-08 09:06:39 ERROR order 10399 failed: payment gateway timeout after 2911ms (retry 1/3)
 2026-10-08 09:07:00 FATAL circuit breaker open for payments-api
 ```
 
@@ -56,7 +56,10 @@ claude mcp add --scope user latent-gate -- uvx --from "latent-gate[mcp,tokens]" 
 
 **What you can rely on:** the same input always gives the same output (so provider prompt caching keeps
 working); output is never larger than input; code blocks, URLs and quoted strings come back
-byte-for-byte; `level="lossless"` changes nothing but whitespace, JSON formatting and exact duplicates.
+byte-for-byte; `level="lossless"` changes nothing but trailing/blank-line whitespace, JSON formatting and
+exact duplicates; source and config files read with `read_file_optimized` come back unchanged unless you
+ask for `aggressive` or a token budget. Lines with different words, quoted errors or URLs are never folded
+together, and the first line showing a rare value (one `status=500` among 200s) is kept.
 **What you trade at the default level:** runs of near-identical lines are folded to first, last and value
 ranges, so individual IDs inside a folded run are not kept. The full corpus, including where it loses
 facts, is in [Cost Benchmarks](#cost-benchmarks) and reproducible with `latent-gate --optimizer-benchmark`.
@@ -669,18 +672,18 @@ Reproduce with `latent-gate --optimizer-benchmark` (no Ollama or API key needed)
 | 60 repeated log lines + trace | 2,235 | 0% | **−92%** (ranges kept) | −92% |
 | Prompt pasted 3× | 121 | −61%, facts 100% | −61%, facts 100% | −61%, facts 100% |
 | Verbose spec with 6 requirements | 127 | 0% | −20%, facts 100% | −51%, facts 90% |
-| Code review request | 57 | −5% | −16%, facts 100% | −28%, facts 100% |
+| Code review request | 57 | 0% | −11%, facts 100% | −23%, facts 100% |
 | 5 RAG chunks + question | 190 | 0% | −58% (2 relevant docs kept) | −58% |
 | **Total** | **4,137** | **−13%, facts 100%** | **−66%** | **−67%** |
 
-Logs lose individual ids/timestamps when folded (the fold keeps first, last and value ranges),
+Logs lose individual ids/timestamps when folded (the fold keeps first, last, rare values, counts and ranges),
 and RAG drops facts from documents irrelevant to the question — both by design.
 
 How it works (safest stage first; see `latent_gate/optimizer.py`):
 
 1. **Protect** code blocks, inline code, URLs and quoted strings — restored byte-for-byte
-2. **Lossless**: whitespace/Unicode cleanup, JSON minification (values untouched), duplicate folding
-3. **Log folding**: runs of log lines differing only in numbers/ids → first, last, and ranges
+2. **Lossless**: trailing/blank-line whitespace and Unicode cleanup, JSON minification (values untouched), duplicate folding
+3. **Log folding**: runs of log lines differing only in numbers/ids → first, last, rare values, counts and ranges
 4. **Filler**: pure pleasantries ("Hi!", "Thanks in advance!") and hedging phrases removed
 5. **Selection** (only over a budget, or `aggressive`): BM25 question-relevance + requirement cues,
    original order preserved, the user's actual ask is never dropped

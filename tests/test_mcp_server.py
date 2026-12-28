@@ -72,6 +72,15 @@ async def test_offline_tools_never_build_pipeline(mock_get_pipeline, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_read_file_optimized_returns_source_unchanged(tmp_path):
+    f = tmp_path / "conf.yaml"
+    text = "# please keep  this\nkey: 'a   b'\n\n\n\nnote: Thanks!\n"
+    f.write_text(text, encoding="utf-8", newline="")
+    data = json.loads((await call_tool("read_file_optimized", {"path": str(f)}))[0].text)
+    assert data["optimized"] == text
+
+
+@pytest.mark.asyncio
 async def test_read_file_optimized_rejects_binary(tmp_path):
     f = tmp_path / "blob.bin"
     f.write_bytes(bytes([0, 1, 2]) + b"binary")

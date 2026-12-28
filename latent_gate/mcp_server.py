@@ -46,9 +46,15 @@ except ImportError as e:
 
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 from latent_gate import LatentGatePipeline
-from latent_gate.optimizer import TokenOptimizer, count_tokens, token_counter_name
+from latent_gate.optimizer import (
+    SOURCE_SUFFIXES,
+    TokenOptimizer,
+    count_tokens,
+    token_counter_name,
+)
 from latent_gate.remote_decoder import RemoteDecodeError
 
 logger = logging.getLogger("latent_gate_mcp")
@@ -128,7 +134,8 @@ def _all_tools() -> list[types.Tool]:
                 "return a token-optimized version instead of the raw content. Use this "
                 "INSTEAD of reading large files directly: pretty-printed JSON shrinks "
                 "~30% losslessly and repetitive logs ~90% (runs are folded with value "
-                "ranges kept). Code, URLs and quoted strings are returned byte-for-byte. "
+                "ranges kept; distinct errors and rare values stay visible). Source and "
+                "config files come back unchanged unless you use aggressive or max_tokens. "
                 "Pass `question` to focus selection on what you need. Works offline, "
                 "no Ollama or API key required."
             ),
@@ -370,6 +377,7 @@ def _tool_read_file_optimized(arguments: dict) -> dict:
         raw.decode("utf-8", errors="replace"),
         question=arguments.get("question", ""),
         max_tokens=int(arguments.get("max_tokens") or 0),
+        source=(path.suffix or path.name).lower() in SOURCE_SUFFIXES,
     )
     return _optimize_payload(result, {"path": str(path)})
 
@@ -391,6 +399,8 @@ def _tool_fetch_url_optimized(arguments: dict) -> dict:
         page["text"],
         question=arguments.get("question", ""),
         max_tokens=int(arguments.get("max_tokens") or 0),
+        source="html" not in page["content_type"]
+        and Path(urlsplit(page["url"]).path).suffix.lower() in SOURCE_SUFFIXES,
     )
     extra = {"url": page["url"], "content_type": page["content_type"]}
     if page["title"]:
