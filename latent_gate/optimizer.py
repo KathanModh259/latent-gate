@@ -9,7 +9,8 @@ budget) asks for them:
   2. lossless  Drop trailing whitespace and repeated blank lines, strip ANSI
                codes, minify JSON (whitespace only — number and string spellings
                are untouched), fold exact-duplicate lines and paragraphs.
-  3. collapse  Fold runs of log lines that differ only in numbers/ids. Lines
+  3. collapse  Fold log lines that differ only in numbers/ids, even when other
+               messages sit between them (per 500-line window). Lines
                whose words, quoted text or URLs differ are never folded together,
                and the first line with a rare value (one 500 among 200s) is kept.
   4. filler    Remove politeness/hedging phrases inside sentences.
@@ -309,7 +310,7 @@ def _minify_json_spans(text: str, vault: Optional[_Vault]) -> str:
     return "".join(out)
 
 
-def _clean_fence(block: str, level: str) -> str:
+def _clean_fence(block: str, level: str, question: str = "") -> str:
     """Compact fenced JSON and logs; any other fence is code and returned untouched."""
     lines = block.split("\n")
     opener, closer, body = lines[0], lines[-1], lines[1:-1]
@@ -319,16 +320,18 @@ def _clean_fence(block: str, level: str) -> str:
         mini = _minify_json_spans("\n".join(body), None)
         return "\n".join([opener, mini, closer])
     if lang in _LOG_FENCE_LANGS or (
-        lang == "" and 2 * sum(bool(_LOG_LINE_RE.search(ln)) for ln in filled) > len(filled)
+        lang == "" and 2 * sum(bool(_is_log(ln)) for ln in filled) > len(filled)
     ):
         body = _collapse_blank_runs([ln.rstrip() for ln in body], keep=1)
-        body = _collapse_line_runs(body, templated=level != "lossless", all_lines_are_logs=True)
+        body = _collapse_line_runs(
+            body, templated=level != "lossless", all_lines_are_logs=True, question=question
+        )
         return "\n".join([opener.rstrip(), *body, closer.rstrip()])
     return block
 
 
-def _protect(text: str, vault: _Vault, level: str) -> str:
-    text = _FENCE_RE.sub(lambda m: vault.lock(_clean_fence(m.group(0), level)), text)
+def _protect(text: str, vault: _Vault, level: str, question: str = "") -> str:
+    text = _FENCE_RE.sub(lambda m: vault.lock(_clean_fence(m.group(0), level, question)), text)
     # An unterminated fence protects everything after it (pasted code without closing ```)
     idx = text.find("```")
     if idx != -1:
@@ -354,12 +357,17 @@ def _protect(text: str, vault: _Vault, level: str) -> str:
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _INVISIBLE_RE = re.compile("[\u200b\u2060\ufeff\u00ad]")  # joiners (200c/d) carry meaning
 _INNER_SPACES_RE = re.compile(r"(?<=\S) {2,}(?=\S)")  # not tabs: "a\\t\\tb" is an empty TSV cell
+_LEVEL = r"\b(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b"
 _LOG_LINE_RE = re.compile(
-    r"\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b"
-    r"|^\s*\[?\d{4}-\d{2}-\d{2}"
+    _LEVEL + r"|^\s*\[?\d{4}-\d{2}-\d{2}"
     r"|\b\d{2}:\d{2}:\d{2}"
+    r"|\b\d{1,2}:\d{1,2}:\d{1,2}[:.,]\d{1,3}\b"  # 9:5:2:13, unpadded
+    r"|^(?:\S+\s+){2,6}1\d{9}\s+\S+"  # unix time among the leading columns
+    r'|^\s*\{.*"(?:level|severity|lvl|msg|message)"\s*:'  # JSON log line
     r"|^\s*at \S+\(.*\)$"
 )
+# Dated CSV rows are data: every value counts, so they are never folded
+_CSV_ROW_RE = re.compile(rf"^(?!.*{_LEVEL})(?=(?:[^,]*,){{2}})(?!.*, )(?!\s*[\[{{])")
 _TEMPLATE_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|0x[0-9a-f]+|[0-9a-f]{12,}|\d+",
     re.I,
@@ -394,115 +402,185 @@ def _collapse_blank_runs(lines: List[str], keep: int) -> List[str]:
     return out
 
 
+def _is_log(line: str) -> bool:
+    return bool(_LOG_LINE_RE.search(line)) and not _CSV_ROW_RE.match(line)
+
+
 def _collapse_line_runs(
     lines: List[str],
     templated: bool,
     all_lines_are_logs: bool = False,
     vault: Optional[_Vault] = None,
+    question: str = "",
 ) -> List[str]:
     """
-    Fold consecutive repeats. Exact repeats become `line [×N]` (lossless).
-    With `templated`, runs of 3+ LOG lines differing only in numbers/ids are
-    folded by `_fold_run`. Never applied to non-log prose: a list like
-    "req 1..req 8" must not be folded.
+    Fold repeats. Consecutive exact repeats become `line [×N]` (lossless).
+    With `templated`, LOG lines differing only in numbers/ids are then folded by
+    `_fold_logs`. Never applied to non-log prose: a list like "req 1..req 8"
+    must not be folded.
 
     Lines are compared with protected spans restored: placeholders are numbered,
     so comparing them would make different quoted errors or URLs look alike.
     """
-    raw = [vault.restore(ln) for ln in lines] if vault else lines
-    out, i = [], 0
-    while i < len(lines):
-        line = raw[i]
-        is_log = all_lines_are_logs or bool(_LOG_LINE_RE.search(line))
-        j = i + 1
-        if is_log or not _CODE_LINE_RE.search(line):  # repeated code must stay valid code
-            while j < len(lines) and raw[j] == line and line.strip():
-                j += 1
-        if j - i >= 2:
-            out.append(f"{lines[i]} [×{j - i}]")
-            i = j
-            continue
-        if templated and is_log and len(line.strip()) >= 12:
-            key = _TEMPLATE_RE.sub("#", line.strip())
-            while j < len(lines) and _TEMPLATE_RE.sub("#", raw[j].strip()) == key:
-                j += 1
-            if j - i >= 3:
-                out.extend(_fold_run(lines[i:j], raw[i:j]))
-                i = j
-                continue
-        out.append(lines[i])
-        i += 1
+    items: List[_Line] = []
+    for line in lines:
+        raw = vault.restore(line) if vault else line
+        prev = items[-1] if items else None
+        # repeated code must stay valid code
+        if prev and raw == prev.raw and raw.strip() and (prev.log or not _CODE_LINE_RE.search(raw)):
+            prev.count += 1
+        else:
+            items.append(_Line(line, raw, all_lines_are_logs or _is_log(raw)))
+    if not templated:
+        return [it.render() for it in items]
+
+    # Lines naming an id from the question are what the reader is looking for
+    pins = [w for w in _ID_RE.findall(question) if len(w) >= 3]
+    pins = [w for w in pins if sum(w in it.raw for it in items) <= _MAX_PINNED]
+    out = []
+    for i in range(0, len(items), _LOG_WINDOW):
+        out.extend(_fold_logs(items[i : i + _LOG_WINDOW], pins))
     return out
 
 
+@dataclass
+class _Line:
+    text: str
+    raw: str  # with protected spans restored
+    log: bool
+    count: int = 1
+
+    def render(self) -> str:
+        return f"{self.text} [×{self.count}]" if self.count > 1 else self.text
+
+
+# Folding restarts every window, so a long log still shows when things happened
+_LOG_WINDOW = 500
+_MAX_PINNED = 20
+_ID_RE = re.compile(r"[\w.\-]*\d[\w.\-]*\w|\d{3,}")
 _SLOT_LABEL_RE = re.compile(r"(?:\w+ )?[\w\-=:/.]*$")  # "id=" or, before a space, "order "
+_FULL_TIME_RE = re.compile(r"\d{4}[-./]\d{2}[-./]\d{2}[T -]\d{2}[:.]\d{2}[:.]\d{2}(?:[.,]\d+)?")
 _LEAD_TIME_RE = re.compile(
-    r"^\W*(?:\d{4}-\d{2}-\d{2}[T ]?|[A-Z][a-z]{2} +\d{1,2} )?(?:\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)?"
+    r"^[\s\[(-]*(?:\d{6} \d{6}\b|(?:[A-Z][a-z]{2} )?"
+    r"(?:(?:\d{2,4}[-/.]\d{2}(?:[-/.]\d{2,4})?|\d{8}|[A-Z][a-z]{2} +\d{1,2})[T ,-]+)?"
+    r"\d{1,2}:\d{1,2}:\d{1,2}(?:[.,:]\d{1,6})?(?: \d{4}\b)?)"
 )
+
+
+def _log_time(line: str) -> Tuple[int, int]:
+    """Span of the line's own timestamp, or (0, 0)."""
+    m = _LEAD_TIME_RE.match(line) or _FULL_TIME_RE.search(line, 0, 160)
+    return m.span() if m else (0, 0)
+
+
 _MAX_RARE_VALUES = 8  # a field with more distinct values than this is a measurement, not a state
 _DOMINANT_SHARE = 0.8
 
 
-def _fold_run(lines: List[str], raw: List[str]) -> List[str]:
+def _fold_logs(items: List[_Line], pins: Sequence[str] = ()) -> List[str]:
     """
-    Fold same-shaped log lines, keeping the first, the last, and the first line showing
-    each rare value of a field that is otherwise nearly constant (one status=500 among 200s).
-    `raw` is `lines` with protected spans restored.
-    """
-    first = raw[0].strip()
-    slots = list(_TEMPLATE_RE.finditer(first))
-    values = [_TEMPLATE_RE.findall(ln.strip()) for ln in raw]
-    time_end = _LEAD_TIME_RE.match(first).end()  # the lines kept on both sides show the time
-    fields, keep = [], {0, len(raw) - 1}
-    for k, m in enumerate(slots):
-        if m.start() < time_end:
-            continue
-        counts = Counter(v[k] for v in values)
-        if len(counts) == 1:
-            continue
-        top, top_n = counts.most_common(1)[0]
-        rare = top_n >= _DOMINANT_SHARE * len(raw) and len(counts) <= _MAX_RARE_VALUES
-        if rare:
-            seen = {top}
-            for idx, v in enumerate(values):
-                if v[k] not in seen:
-                    seen.add(v[k])
-                    keep.add(idx)
-        fields.append((k, _SLOT_LABEL_RE.search(first[: m.start()]).group(), rare))
+    Fold same-shaped log lines, whether or not other lines sit between them.
 
-    out, prev = [], -1
-    for idx in sorted(keep):
-        gap = values[prev + 1 : idx]
-        if len(gap) == 1:
-            out.append(lines[idx - 1])
-        elif gap:
-            out.append(_summarize_gap(gap, fields))
-        out.append(lines[idx])
-        prev = idx
+    Always kept in place: the first line of each shape, the first line showing each rare
+    value of an otherwise nearly constant field (one status=500 among 200s), and lines
+    containing a `pins` string. An unbroken run also keeps its last line. A marker after a
+    kept line counts the folded lines and gives their values.
+    """
+    groups = {}
+    for i, it in enumerate(items):
+        if it.log and len(it.raw.strip()) >= 12:
+            groups.setdefault(_TEMPLATE_RE.sub("#", " ".join(it.raw.split())), []).append(i)
+
+    dropped, markers = set(), {}
+    for idx in groups.values():
+        if len(idx) < 3:
+            continue
+        unbroken = idx[-1] - idx[0] == len(idx) - 1
+        first = items[idx[0]].raw.strip()
+        values = {i: _TEMPLATE_RE.findall(items[i].raw) for i in idx}
+        fields, keep = _varying_fields(first, idx, values)
+        keep |= {i for i in idx if any(p in items[i].raw for p in pins)}
+        if unbroken:
+            keep.add(idx[-1])
+        # one marker per gap in an unbroken run; otherwise one for the whole group
+        gaps, gap, anchor = [], [], idx[0]
+        for i in idx:
+            if i not in keep:
+                gap.append(i)
+            elif unbroken:
+                gaps.append((anchor, gap))
+                gap, anchor = [], i
+        gaps.append((anchor, gap))
+        for anchor, gap in gaps:
+            if len(gap) < 2:
+                continue
+            where = ""
+            if not unbroken:
+                last = items[gap[-1]].raw.strip()
+                time = last[slice(*_log_time(last))].strip(" []()-")
+                where = f" mixed in until {time}" if time else " mixed in below"
+            marker = _summarize_gap(
+                sum(items[i].count for i in gap), [values[i] for i in gap], fields, where
+            )
+            if len(marker) < sum(len(items[i].text) for i in gap):
+                dropped.update(gap)
+                markers[anchor] = marker
+
+    out = []
+    for i, it in enumerate(items):
+        if i not in dropped:
+            out.append(it.render())
+        if i in markers:
+            out.append(markers[i])
     return out
 
 
-def _summarize_gap(gap: List[List[str]], fields, max_fields: int = 6) -> str:
+def _varying_fields(first: str, idx: List[int], values) -> Tuple[list, set]:
+    """([(slot, label, has rare values)], lines to keep) for one group of same-shaped lines."""
+    time_start, time_end = _log_time(first)  # shown by the kept lines and the marker
+    fields, keep = [], {idx[0]}
+    for k, m in enumerate(_TEMPLATE_RE.finditer(first)):
+        if time_start <= m.start() < time_end:
+            continue
+        counts = Counter(values[i][k] for i in idx)
+        if len(counts) == 1:
+            continue
+        top, top_n = counts.most_common(1)[0]
+        rare = top_n >= _DOMINANT_SHARE * len(idx) and len(counts) <= _MAX_RARE_VALUES
+        if rare:
+            seen = {top}
+            for i in idx:
+                if values[i][k] not in seen:
+                    seen.add(values[i][k])
+                    keep.add(i)
+        fields.append((k, _SLOT_LABEL_RE.search(first[: m.start()]).group(), rare))
+    return fields, keep
+
+
+def _summarize_gap(
+    n: int, gap: List[List[str]], fields, where: str = "", max_fields: int = 6
+) -> str:
     """
     "[… 58 similar lines: id=5001…5058, status=200×57/500×1 …]": counts for a field with
-    a few values, otherwise its range.
+    a few values, otherwise its range (or how many different ids).
     """
     parts = []
     for k, label, rare in fields:
         counts = Counter(v[k] for v in gap)
-        vals = sorted(counts, key=lambda v: (int(v), v)) if all(map(str.isdigit, counts)) else None
         if len(counts) == 1:
             continue
+        numeric = all(map(str.isdigit, counts))
+        vals = sorted(counts, key=lambda v: (int(v), v)) if numeric else sorted(counts)
         if rare or len(counts) <= min(4, len(gap) // 2):
-            parts.append(label + "/".join(f"{v}×{counts[v]}" for v in vals or sorted(counts)))
-        elif vals:
+            parts.append(label + "/".join(f"{v}×{counts[v]}" for v in vals))
+        elif numeric:
             parts.append(f"{label}{vals[0]}…{vals[-1]}")
         else:
-            parts.append(f"{label}{gap[0][k]}…{gap[-1][k]}")
+            parts.append(f"{label}({len(counts)} ids)")
     if len(parts) > max_fields:
         parts[max_fields:] = [f"{len(parts) - max_fields} more fields vary"]
     detail = f": {', '.join(parts)}" if parts else ""
-    return f"[… {len(gap)} similar lines{detail} …]"
+    return f"[… {n} similar lines{where}{detail} …]"
 
 
 def _drop_duplicate_paragraphs(text: str) -> str:
@@ -555,7 +633,7 @@ def _apply_filler(text: str) -> str:
         if not _is_code(block):
             out = []
             for ln in block.split("\n"):
-                if ln.strip() and not _CODE_LINE_RE.search(ln):
+                if ln.strip() and not (_CODE_LINE_RE.search(ln) or _is_log(ln)):
                     ln = strip_filler_phrases(_drop_pleasantries(ln))
                     if not ln.strip():
                         continue
@@ -868,11 +946,15 @@ class TokenOptimizer:
             secs = list(texts)
             measure("source", secs)
         else:
-            secs = [_protect(_pre_normalize(t), vault, self.level) for t in texts]
+            secs = [_protect(_pre_normalize(t), vault, self.level, question) for t in texts]
             secs = [_normalize_prose(t, inner_spaces=lossy) for t in secs]
             secs = [
                 _drop_duplicate_paragraphs(
-                    "\n".join(_collapse_line_runs(s.split("\n"), templated=lossy, vault=vault))
+                    "\n".join(
+                        _collapse_line_runs(
+                            s.split("\n"), templated=lossy, vault=vault, question=question
+                        )
+                    )
                 )
                 for s in secs
             ]

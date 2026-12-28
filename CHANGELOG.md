@@ -21,10 +21,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Filler removal edited code**: unfenced code and single-quoted strings are left alone, and
   `read_file_optimized` returns source/config files unchanged unless `aggressive` or
   `max_tokens` is used
+- Filler removal no longer touches log lines (it closed up `error : failed`)
 - Empty TSV cells, repeated code paragraphs and Unicode joiners (emoji, Persian, Indic) are kept
+
+### Added
+
+- `scripts/public_benchmark.py`: reproducible tests on Loghub, HotpotQA and MeetingBank-QA, with
+  results in the README
 
 ### Changed
 
+- **Log folding works on real, mixed logs**: similar lines fold even when other messages sit between
+  them (per 500-line window). Tokens saved on Loghub went from 11.8% to 77.2% (82.4% on the 8
+  systems not used for tuning), with every labelled event type still visible. Individual IDs and the
+  order of folded lines are not kept; use `lossless` for that
+- Lines containing an ID named in `question` are never folded
+- JSON log lines and more timestamp styles are recognised; dated CSV rows are treated as data
+- README and tool descriptions quote measured results on public logs instead of ~90%
 - Website rebuilt around a real in-browser demo: the published latent-gate package runs via
   Pyodide on the visitor's machine (nothing uploaded), with one-click samples and the three
   levels. Replaces a demo that called a non-existent API and showed mock output. Pricing now
