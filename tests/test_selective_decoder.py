@@ -110,7 +110,7 @@ class TestSelectiveDecoder:
             dominant_colors=["brown"],
         )
         sim = self.decoder.compute_similarity(p1, p2)
-        assert abs(sim - 1.0) < 1e-9
+        assert abs(sim - 1.0) < 1e-6  # embeddings are float32
 
     def test_similarity_partial_overlap(self):
         p1 = SemanticPayload(
