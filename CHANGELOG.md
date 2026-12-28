@@ -23,8 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max_tokens` is used
 - Empty TSV cells, repeated code paragraphs and Unicode joiners (emoji, Persian, Indic) are kept
 
+### Added
+
+- One-click install links for Cursor and VS Code (README and website)
+
 ### Changed
 
+- PyPI description and keywords now describe the MCP server and optimizer
 - Website rebuilt around a real in-browser demo: the published latent-gate package runs via
   Pyodide on the visitor's machine (nothing uploaded), with one-click samples and the three
   levels. Replaces a demo that called a non-existent API and showed mock output. Pricing now

@@ -19,6 +19,7 @@
 [![CI](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml)
 [![Downloads](https://img.shields.io/pypi/dm/latent-gate?logo=pypi)](https://pypi.org/project/latent-gate/)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/kathanmodh259/latent-gate)
+[![KathanModh259/latent-gate MCP server](https://glama.ai/mcp/servers/KathanModh259/latent-gate/badges/score.svg)](https://glama.ai/mcp/servers/KathanModh259/latent-gate)
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-kathanmodh259-latent-gate-26041edf/badge.svg)](https://www.tensorblock.co/mcp/servers/github-kathanmodh259-latent-gate-26041edf)
 
 [**Use in Claude**](#use-it-in-claude) | [**Quick Start**](#quick-start) | [**Python API**](#python-api) | [**REST API**](#rest-api) | [**Monitoring**](#monitoring) | [**Load Testing**](#load-testing) | [**Deployment**](#vercel-deployment) | [**AI Tools**](#ai-coding-tool-integration-mcp) | [**Benchmarks**](#cost-benchmarks) | [**Contributing**](#contributing)
@@ -54,6 +55,11 @@ Install it into Claude Code in one line, then ask *"read `app.log` and tell me w
 ```bash
 claude mcp add --scope user latent-gate -- uvx --from "latent-gate[mcp,tokens]" latent-gate-mcp
 ```
+
+Or add it to your editor in one click (needs [uv](https://docs.astral.sh/uv/)):
+
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=latent-gate&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJsYXRlbnQtZ2F0ZVttY3AsdG9rZW5zXSIsImxhdGVudC1nYXRlLW1jcCJdfQ%3D%3D)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_LatentGate-0098FF)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522latent-gate%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522--from%2522%252C%2522latent-gate%255Bmcp%252Ctokens%255D%2522%252C%2522latent-gate-mcp%2522%255D%257D)
 
 **What you can rely on:** the same input always gives the same output (so provider prompt caching keeps
 working); output is never larger than input; code blocks, URLs and quoted strings come back
@@ -112,7 +118,7 @@ LatentGate:   Image -> Local Ollama (FREE) -> Cloud LLM (200 tokens) -> Answer
 
 LatentGate plugs into Claude as an MCP server. Its optimizer tools work **offline, with no
 Ollama and no API key** — Claude reads big logs, JSON dumps and docs through it and spends a
-fraction of the context. A 400-line error log goes from 14,400 to ~100 tokens.
+fraction of the context. A 400-line error log goes from 13,641 to 145 tokens.
 
 Requires [uv](https://docs.astral.sh/uv/) (`uvx` fetches LatentGate from PyPI on first run).
 The first run downloads dependencies, which can exceed Claude's 30-second MCP startup limit
@@ -807,14 +813,14 @@ latent-gate/
 ├── .github/workflows/        # CI + publish workflows
 ├── Dockerfile
 ├── docker-compose.yml
-├── pyproject.toml
-└── requirements.txt
+└── pyproject.toml
 ```
 
 ---
 
 ## Community
 
+- [**LatentGate on Glama**](https://glama.ai/mcp/servers/KathanModh259/latent-gate) — Browse the tools, check the quality score, and test the server online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing
 - [**GitHub Discussions**](https://github.com/KathanModh259/latent-gate/discussions) — Feature requests, Q&A, showcases
 
 ---
@@ -861,7 +867,7 @@ pytest tests/ -v
   title   = {LatentGate: Local-First Semantic Compression Pipeline},
   year    = {2026},
   url     = {https://github.com/KathanModh259/latent-gate},
-  version = {1.3.0}
+  version = {1.4.2}
 }
 ```
 
