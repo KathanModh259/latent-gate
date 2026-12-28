@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `scripts/public_benchmark.py`: reproducible tests on Loghub, HotpotQA and MeetingBank-QA, with
   results in the README
+- One-click install links for Cursor and VS Code (README and website)
 
 ### Changed
 
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lines containing an ID named in `question` are never folded
 - JSON log lines and more timestamp styles are recognised; dated CSV rows are treated as data
 - README and tool descriptions quote measured results on public logs instead of ~90%
+- PyPI description and keywords now describe the MCP server and optimizer
 - Website rebuilt around a real in-browser demo: the published latent-gate package runs via
   Pyodide on the visitor's machine (nothing uploaded), with one-click samples and the three
   levels. Replaces a demo that called a non-existent API and showed mock output. Pricing now

@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "latent-gate": {
-      "command": "python",
-      "args": ["-m", "latent_gate.mcp_server"],
-      "description": "Local-first compression for images, text, and documents. Saves ~80% of tokens."
+      "command": "uvx",
+      "args": ["--from", "latent-gate[mcp,tokens]", "latent-gate-mcp"],
+      "description": "Shrinks logs, JSON, docs and web pages before the AI reads them. Offline, no API key."
     }
   }
 }

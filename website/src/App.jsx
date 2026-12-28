@@ -7,6 +7,8 @@ const HOSTED_URL = 'https://mcprush.com/kathanmodh259/latentgate-mcp';
 const GITHUB_URL = 'https://github.com/KathanModh259/latent-gate';
 const AGENSI_URL = 'https://www.agensi.io/skills/latentgate-context-saver';
 const CLAUDE_CODE_CMD = 'claude mcp add --scope user latent-gate -- uvx --from "latent-gate[mcp,tokens]" latent-gate-mcp';
+const CURSOR_URL = 'https://cursor.com/en/install-mcp?name=latent-gate&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJsYXRlbnQtZ2F0ZVttY3AsdG9rZW5zXSIsImxhdGVudC1nYXRlLW1jcCJdfQ%3D%3D';
+const VSCODE_URL = 'https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522latent-gate%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522--from%2522%252C%2522latent-gate%255Bmcp%252Ctokens%255D%2522%252C%2522latent-gate-mcp%2522%255D%257D';
 
 const LEVELS = {
   lossless: 'Only whitespace, JSON formatting and exact duplicates change. Every line survives.',
@@ -262,6 +264,10 @@ function App() {
           <div className="pixel-border">
             <h3 className="pixel-font mb-4" style={{ fontSize: '0.9rem' }}><Terminal size={16} /> Claude Code, Cursor, Zed… (free)</h3>
             <CopyLine text={CLAUDE_CODE_CMD} />
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+              <a href={CURSOR_URL} target="_blank" rel="noreferrer" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '11px' }}>Add to Cursor</a>
+              <a href={VSCODE_URL} target="_blank" rel="noreferrer" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '11px' }}>Add to VS Code</a>
+            </div>
             <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.75rem' }}>Runs on your machine. Needs <a href="https://docs.astral.sh/uv/" target="_blank" rel="noreferrer">uv</a>.</p>
             <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.5rem' }}>Using another agent? Get the official skill on <a href={AGENSI_URL} target="_blank" rel="noreferrer">Agensi</a>: it sets LatentGate up and tells your agent when to use it.</p>
           </div>
