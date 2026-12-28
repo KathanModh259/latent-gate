@@ -20,7 +20,11 @@ large and you only need its content:
 - **Long docs / RAG chunks**: pass `question` and `level: "aggressive"` or a
   `max_tokens` budget to keep only the sentences relevant to what you need.
 
-Code blocks, URLs and quoted strings are always returned byte-for-byte.
+Lines with different words, quoted errors or URLs are never folded together, and the
+first line showing a rare value (one `status=500` among 200s) is kept.
+
+Code blocks, URLs and quoted strings are always returned byte-for-byte. Source and config
+files come back unchanged unless you use `aggressive` or `max_tokens`.
 
 ## Don't use it for files you will edit
 
@@ -32,8 +36,8 @@ so your edits match the real content.
 
 | level | what it does | facts kept |
 |-------|--------------|------------|
-| `lossless` | whitespace, JSON minify, exact-duplicate folding | all |
-| `balanced` (default) | + log-run folding, filler removal | all except folded log values (ranges kept) |
+| `lossless` | trailing/blank-line whitespace, JSON minify, exact-duplicate folding | all |
+| `balanced` (default) | + log-run folding, filler removal | all except folded log values (counts/ranges kept) |
 | `aggressive` | + keeps the most relevant sentences (~50%) | most; the actual request is never dropped |
 
 `optimize_text` does the same for text you already have, and `count_tokens`
