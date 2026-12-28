@@ -4,7 +4,7 @@
 
 ### *Give your AI the signal, not the noise.*
 
-**An MCP server that shrinks logs, JSON, docs and web pages before your AI reads them — offline, deterministic, in ~3ms, no API key. 66% fewer tokens across a mixed dev corpus; 90%+ on repetitive logs.**
+**An MCP server that shrinks logs, JSON, docs and web pages before your AI reads them — offline, deterministic, in ~3ms, no API key. 77% fewer tokens on [real logs from 16 public systems](#public-benchmarks), with every type of message still visible.**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
@@ -67,8 +67,9 @@ byte-for-byte; `level="lossless"` changes nothing but trailing/blank-line whites
 exact duplicates; source and config files read with `read_file_optimized` come back unchanged unless you
 ask for `aggressive` or a token budget. Lines with different words, quoted errors or URLs are never folded
 together, and the first line showing a rare value (one `status=500` among 200s) is kept.
-**What you trade at the default level:** runs of near-identical lines are folded to first, last and value
-ranges, so individual IDs inside a folded run are not kept. The full corpus, including where it loses
+**What you trade at the default level:** log lines that differ only in numbers are folded to a few examples, counts
+and value ranges, even when other messages sit between them. Individual IDs and the exact order of folded lines are not kept;
+name an ID in `question` to keep its lines, or use `lossless` to keep everything. The full corpus, including where it loses
 facts, is in [Cost Benchmarks](#cost-benchmarks) and reproducible with `latent-gate --optimizer-benchmark`.
 
 Works in Claude Code, Claude Desktop, Cursor, Cline, Continue and Zed, free and offline.
@@ -95,7 +96,7 @@ LatentGate:   Image -> Local Ollama (FREE) -> Cloud LLM (200 tokens) -> Answer
 | Feature | Description |
 |---------|-------------|
 | **Local-First** | Vision and text compression runs on Ollama (free, no API key needed) |
-| **Token Optimizer** | Deterministic, fact-preserving compression: 66% fewer tokens on a realistic dev corpus in ~1ms ([benchmark](#cost-benchmarks)) |
+| **Token Optimizer** | Deterministic, fact-preserving compression: 66% fewer tokens on built-in samples ([benchmark](#cost-benchmarks)), 77% on real logs ([public datasets](#public-benchmarks)) |
 | **MCP Server** | Works with Claude Desktop, Cursor, Cline, Continue, Zed |
 | **Selective Decoding** | For video, only call API when scene changes (~2.85x fewer calls) with cosine similarity |
 | **Text Compression** | Long prompts, conversations, RAG docs compressed locally |
@@ -690,7 +691,7 @@ How it works (safest stage first; see `latent_gate/optimizer.py`):
 
 1. **Protect** code blocks, inline code, URLs and quoted strings — restored byte-for-byte
 2. **Lossless**: trailing/blank-line whitespace and Unicode cleanup, JSON minification (values untouched), duplicate folding
-3. **Log folding**: runs of log lines differing only in numbers/ids → first, last, rare values, counts and ranges
+3. **Log folding**: log lines differing only in numbers/ids, adjacent or not (per 500-line window) → first, last, rare values, counts and ranges
 4. **Filler**: pure pleasantries ("Hi!", "Thanks in advance!") and hedging phrases removed
 5. **Selection** (only over a budget, or `aggressive`): BM25 question-relevance + requirement cues,
    original order preserved, the user's actual ask is never dropped
@@ -705,6 +706,40 @@ from latent_gate import optimize
 r = optimize(long_prompt, question="What failed?", level="balanced", max_tokens=2000)
 print(r.optimized_tokens, r.savings_pct, r.stages)
 ```
+
+### Public benchmarks
+
+Third-party datasets. Reproduce with `scripts/public_benchmark.py`.
+
+**Question answering.** `qwen2:7b` (local, temperature 0) answers from the full text, or from about a
+third of it. Baselines get the same token budget. The score is standard SQuAD F1.
+
+| Context given to the model | HotpotQA (200 questions) | MeetingBank-QA (78 questions) |
+|---|:---:|:---:|
+| Full text | 65.2 | 78.8 |
+| **LatentGate, about 1/3 of the tokens** | **55.5** | **70.7** |
+| Start of the text, same size | 38.7 | 52.8 |
+| Random sentences, same size | 43.0 | 38.4 |
+| No text | 24.6 | 6.0 |
+
+Cutting to a third does cost accuracy: 9.7 points on HotpotQA (95% CI 3.8 to 15.6) and 8.1 on
+MeetingBank (3.0 to 14.6). It happens only with `aggressive` or a token budget, with the question passed in.
+MeetingBank contexts too long for the model's 8K window were skipped (12 of 90 questions).
+
+**Real logs.** [Loghub](https://github.com/logpai/loghub): 16 systems, 2,000 lines each, 1.7M tokens, at
+the default level.
+
+Folding was tuned on 8 of the systems, and the other 8 were held out to check it.
+
+| | 8 held-out systems | All 16 |
+|---|:---:|:---:|
+| Tokens saved | **82.4%** | **77.2%** |
+| Range across systems | 54.9% to 97.3% | 30.9% to 97.3% |
+| Labelled event types still visible | 100% | 100% |
+| Distinct long numbers (3+ digits) kept word for word | 27% | 31% |
+
+The last row is the cost: most individual IDs become a range or a count. Lines containing an ID named in the
+`question` are kept (if it appears in at most 20 lines). Logs whose wording varies a lot save the least (macOS, 30.9%).
 
 ### Video
 

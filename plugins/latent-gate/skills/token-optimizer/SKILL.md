@@ -14,8 +14,9 @@ and gives the same output for the same input.
 Call `read_file_optimized` instead of reading the file directly when it is
 large and you only need its content:
 
-- **Logs**: runs of repeated lines are folded to the first line, the last line,
-  and the range of each varying field (`id=5001…5398`). Often 90%+ smaller.
+- **Logs**: lines that differ only in numbers are folded to an example plus counts and
+  ranges (`id=5001…5398`), even when other messages sit between them. Typically ~80%
+  smaller. Individual IDs are lost, so put any ID you care about in `question`.
 - **Pretty-printed JSON**: minified losslessly (values and spellings untouched). ~30% smaller.
 - **Long docs / RAG chunks**: pass `question` and `level: "aggressive"` or a
   `max_tokens` budget to keep only the sentences relevant to what you need.

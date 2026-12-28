@@ -348,6 +348,11 @@ def test_rare_value_keeps_its_line_and_is_counted():
     assert r.savings_pct > 90
 
 
+def test_log_wording_is_never_polished():
+    text = "[10.30 17:15:42] QQ.exe error : please retry the request."
+    assert optimize(text).text == text
+
+
 def test_clock_rollover_is_not_a_rare_value():
     r = optimize("\n".join(_log(i, f"INFO tick {i}") for i in range(50, 65)))
     assert len(r.text.splitlines()) == 3
@@ -382,3 +387,52 @@ def test_source_files_are_untouched_unless_selecting():
     text = "# please keep  this\nkey: |\n  Please run.\n\n\n\n  Thanks!\n"
     for level in ("lossless", "balanced"):
         assert TokenOptimizer(level).optimize(text, source=True).text == text
+
+
+# ---------------------------------------------------------------- interleaved logs
+
+
+def _mixed(n=300):
+    kinds = ["INFO start job {}", "DEBUG poll job {}", "INFO done job {}"]
+    return [_log(i, kinds[i % 3].format(1000 + i)) for i in range(n)]
+
+
+def test_interleaved_messages_fold_and_every_kind_survives():
+    lines = _mixed()
+    lines[100] = _log(100, "ERROR job 1100 lost its lease")
+    r = optimize("\n".join(lines))
+    assert r.savings_pct > 90
+    assert all(line in r.text for line in lines[:3] + [lines[100]])
+    assert "99 similar lines mixed in until 2026-10-08 09:04:57" in r.text
+
+
+def test_line_with_an_id_from_the_question_is_kept():
+    lines = _mixed()
+    assert lines[200] not in optimize("\n".join(lines)).text
+    for text in ("\n".join(lines), "```log\n" + "\n".join(lines) + "\n```"):
+        assert lines[200] in optimize(text, question="What happened to job 1200?").text
+
+
+def test_long_logs_restart_folding_each_window():
+    lines = _mixed(1200)
+    assert lines[501] in optimize("\n".join(lines)).text
+
+
+def test_json_log_lines_fold():
+    text = "\n".join(
+        f'{{"ts":"2026-10-08T09:00:{i % 60:02d}Z","level":"info","msg":"done","id":{i}}}'
+        for i in range(100)
+    )
+    r = optimize(text)
+    assert r.savings_pct > 90 and "\ue000" not in r.text
+
+
+def test_dated_csv_rows_are_data_not_logs():
+    text = "\n".join(f"2026-10-{i:02d},Pune,{i * 3}" for i in range(1, 29))
+    assert optimize(text).text == text
+
+
+def test_repeat_counts_survive_folding():
+    lines = [ln for i in range(10) for ln in [_log(i, f"INFO tick {i}")] * 3]
+    assert "8 similar" not in optimize("\n".join(lines)).text
+    assert "24 similar lines" in optimize("\n".join(lines)).text  # 8 folded lines x3
