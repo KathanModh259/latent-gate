@@ -20,6 +20,7 @@
 [![Downloads](https://img.shields.io/pypi/dm/latent-gate?logo=pypi)](https://pypi.org/project/latent-gate/)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/kathanmodh259/latent-gate)
 [![KathanModh259/latent-gate MCP server](https://glama.ai/mcp/servers/KathanModh259/latent-gate/badges/score.svg)](https://glama.ai/mcp/servers/KathanModh259/latent-gate)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-kathanmodh259-latent-gate-26041edf/badge.svg)](https://www.tensorblock.co/mcp/servers/github-kathanmodh259-latent-gate-26041edf)
 
 [**Use in Claude**](#use-it-in-claude) | [**Quick Start**](#quick-start) | [**Python API**](#python-api) | [**REST API**](#rest-api) | [**Monitoring**](#monitoring) | [**Load Testing**](#load-testing) | [**Deployment**](#vercel-deployment) | [**AI Tools**](#ai-coding-tool-integration-mcp) | [**Benchmarks**](#cost-benchmarks) | [**Contributing**](#contributing)
 
