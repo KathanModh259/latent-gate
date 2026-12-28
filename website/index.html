@@ -8,15 +8,21 @@
     <meta name="description" content="An MCP server that shrinks logs, JSON, docs and web pages before your AI reads them. Offline, deterministic, no API key. Try it in your browser." />
     <meta name="keywords" content="latentgate, mcp server, claude, token optimization, context window, logs, json, model context protocol" />
     
+    <link rel="canonical" href="https://kathanmodh259.github.io/latent-gate/" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LatentGate","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","description":"An MCP server that shrinks logs, JSON, docs and web pages before your AI reads them. Offline, deterministic, no API key.","url":"https://kathanmodh259.github.io/latent-gate/","downloadUrl":"https://pypi.org/project/latent-gate/","author":{"@type":"Person","name":"Kathan Modh","url":"https://github.com/KathanModh259"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+
     <!-- Open Graph -->
     <meta property="og:title" content="LatentGate — Give your AI the signal, not the noise" />
     <meta property="og:description" content="An MCP server that shrinks logs, JSON, docs and web pages before your AI reads them. Offline, deterministic, no API key. Try it in your browser." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://kathanmodh259.github.io/latent-gate/" />
-    <meta property="og:image" content="/favicon.svg" />
+    <meta property="og:image" content="https://kathanmodh259.github.io/latent-gate/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="LatentGate turns a 13,641-token error log into 145 tokens" />
     
     <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="LatentGate — Give your AI the signal, not the noise" />
     <meta name="twitter:description" content="An MCP server that shrinks logs, JSON, docs and web pages before your AI reads them. Offline, deterministic, no API key. Try it in your browser." />
 
@@ -25,7 +31,14 @@
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Replaced by React; read by crawlers that don't run JavaScript -->
+      <h1>LatentGate: give your AI the signal, not the noise</h1>
+      <p>An MCP server that shrinks logs, JSON, docs and web pages before your AI reads them. Offline, deterministic, no API key. A 400-line error log goes from 13,641 tokens to 145.</p>
+      <p>Works with Claude Code, Claude Desktop, Cursor, VS Code, Cline, Continue and Zed.</p>
+      <pre>claude mcp add --scope user latent-gate -- uvx --from "latent-gate[mcp,tokens]" latent-gate-mcp</pre>
+      <p><a href="https://github.com/KathanModh259/latent-gate">Source and docs on GitHub</a> · <a href="https://pypi.org/project/latent-gate/">PyPI</a></p>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
