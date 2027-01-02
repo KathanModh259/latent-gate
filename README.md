@@ -15,7 +15,6 @@
 [![Prometheus](https://img.shields.io/badge/Metrics-Prometheus-orange.svg)](deployments/monitoring/)
 [![Grafana](https://img.shields.io/badge/Dashboard-Grafana-blue.svg)](deployments/monitoring/)
 [![k6](https://img.shields.io/badge/Load%20Test-k6-7d64ff.svg)](scripts/loadtest.js)
-[![Vercel](https://img.shields.io/badge/Deploy-Vercel-black.svg)](.github/workflows/deploy-website.yml)
 [![CI](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml)
 [![Downloads](https://img.shields.io/pypi/dm/latent-gate?logo=pypi)](https://pypi.org/project/latent-gate/)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/kathanmodh259/latent-gate)
@@ -101,10 +100,7 @@ LatentGate:   Image -> Local Ollama (FREE) -> Cloud LLM (200 tokens) -> Answer
 | **Async Support** | Non-blocking async methods for FastAPI, aiohttp, etc. |
 | **Streaming Responses** | Stream responses from remote LLMs |
 | **Config Persistence** | YAML/TOML config files with environment variable overrides |
-| **Structured Logging** | JSON-formatted logging with rotation and correlation IDs |
 | **Docker Support** | Dockerfile and docker-compose for easy deployment |
-| **Plugin System** | Custom processors for domain-specific compression |
-| **Multi-Language** | Support for 30+ languages with automatic detection |
 
 ---
 
@@ -482,8 +478,6 @@ with LatentGatePipeline(config) as pipeline:
 | `LATENTGATE_REMOTE_MODEL` | Override remote model | provider default (e.g. `gpt-4o-mini`, `claude-sonnet-5`) |
 | `LATENTGATE_VISION_MODEL` | Override vision model | `llava:7b` |
 | `LATENTGATE_LOG_LEVEL` | Log level | `INFO` |
-| `LATENTGATE_LOG_FILE` | Log file path | - |
-| `LATENTGATE_LOG_JSON` | JSON log format | `false` |
 | `LATENTGATE_TRACK_COSTS` | Enable cost analytics | `false` |
 | `LATENTGATE_COST_DB_PATH` | Path to SQLite DB | `.latentgate_costs.db` |
 | `LATENTGATE_API_KEY` | Require `Authorization: Bearer <key>` on the API (incl. `/compress`; WebSocket clients may pass `?api_key=`) | unset (open) |
@@ -785,23 +779,6 @@ tracker.export_report("usage_report.csv", fmt="csv")
 
 ---
 
-## Multi-Language Support
-
-```python
-from latent_gate import detect_language, MultiLanguageProcessor
-
-# Detect language
-lang = detect_language("Esto es un texto en español")
-print(f"Detected: {lang.name} ({lang.confidence:.0%})")
-
-# Process with auto-translation to English
-processor = MultiLanguageProcessor()
-text, lang_info = processor.process("Texto en español para analizar")
-print(f"Language: {lang_info.name}, Translated: {text[:100]}...")
-```
-
----
-
 ## Project Structure
 
 ```
@@ -823,12 +800,9 @@ latent-gate/
 │   ├── cost_tracker.py       # SQLite-based cost analytics
 │   ├── mcp_server.py         # MCP server (Model Context Protocol)
 │   ├── api_server.py         # FastAPI REST server
-│   ├── cli.py                # Command-line interface
-│   ├── logging_config.py     # Structured logging with rotation
-│   ├── plugin_system.py      # Custom processor plugins
-│   └── multilang.py          # Multi-language detection and translation
+│   └── cli.py                # Command-line interface
+├── .agents/skills/           # Prompt compression skill + scripts
 ├── integrations/
-│   ├── agent_skills/         # Prompt compression skill + scripts
 │   ├── vscode-extension/     # VS Code extension source
 │   ├── cursor/               # Cursor rules and MCP config
 │   ├── continue_dev/         # Continue.dev config
@@ -837,7 +811,7 @@ latent-gate/
 │   └── openai_functions/     # OpenAI/Anthropic function schemas
 ├── tests/                    # 240+ tests (unit + integration)
 ├── website/                  # React-based analytics dashboard & landing page
-├── deployments/              # Kubernetes Helm configs
+├── deployments/              # Prometheus + Grafana monitoring config
 ├── .github/workflows/        # CI + publish workflows
 ├── Dockerfile
 ├── docker-compose.yml
@@ -878,10 +852,8 @@ pytest tests/ -v
 ### Priority Areas
 
 - Additional vision model support (Florence-2, InternVL, Qwen-VL)
-- Custom similarity plugins for domain-specific use cases
 - WebSocket support for real-time streaming
 - Advanced cost analytics and optimization suggestions
-- Plugin development for specialized industries
 - Test coverage improvements
 - Documentation and examples
 

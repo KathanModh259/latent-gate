@@ -14,10 +14,7 @@ New in v1.0.0:
   - Batch processing optimization
   - Streaming responses
   - Configuration persistence (YAML/TOML)
-  - Structured logging
   - Docker support
-  - Plugin system for custom processors
-  - Multi-language support
 
 Usage:
     from latent_gate import LatentGatePipeline, PipelineConfig
@@ -87,22 +84,6 @@ if TYPE_CHECKING:
     from latent_gate.cost_tracker import CostTracker
     from latent_gate.async_pipeline import AsyncLatentGatePipeline
     from latent_gate.config_loader import load_config, save_config, get_config
-    from latent_gate.logging_config import setup_logging, setup_from_env
-    from latent_gate.plugin_system import (
-        ProcessorPlugin,
-        PreProcessorPlugin,
-        PostProcessorPlugin,
-        SimilarityPlugin,
-        PluginManager,
-        get_plugin_manager,
-    )
-    from latent_gate.multilang import (
-        detect_language,
-        detect_text_language,
-        is_english,
-        get_supported_languages,
-        MultiLanguageProcessor,
-    )
 
 
 # Replace eager imports with lazy attribute resolution.
@@ -137,19 +118,6 @@ __lazy_modules__ = {
     "load_config": "latent_gate.config_loader",
     "save_config": "latent_gate.config_loader",
     "get_config": "latent_gate.config_loader",
-    "setup_logging": "latent_gate.logging_config",
-    "setup_from_env": "latent_gate.logging_config",
-    "ProcessorPlugin": "latent_gate.plugin_system",
-    "PreProcessorPlugin": "latent_gate.plugin_system",
-    "PostProcessorPlugin": "latent_gate.plugin_system",
-    "SimilarityPlugin": "latent_gate.plugin_system",
-    "PluginManager": "latent_gate.plugin_system",
-    "get_plugin_manager": "latent_gate.plugin_system",
-    "detect_language": "latent_gate.multilang",
-    "detect_text_language": "latent_gate.multilang",
-    "is_english": "latent_gate.multilang",
-    "get_supported_languages": "latent_gate.multilang",
-    "MultiLanguageProcessor": "latent_gate.multilang",
     "setup_metrics": "latent_gate.metrics",
     "MetricsMiddleware": "latent_gate.metrics",
     "TokenOptimizer": "latent_gate.optimizer",
@@ -212,17 +180,4 @@ __all__ = [
     "load_config",
     "save_config",
     "get_config",
-    "setup_logging",
-    "setup_from_env",
-    "ProcessorPlugin",
-    "PreProcessorPlugin",
-    "PostProcessorPlugin",
-    "SimilarityPlugin",
-    "PluginManager",
-    "get_plugin_manager",
-    "detect_language",
-    "detect_text_language",
-    "is_english",
-    "get_supported_languages",
-    "MultiLanguageProcessor",
 ]

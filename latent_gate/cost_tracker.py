@@ -572,8 +572,3 @@ class CostTracker:
 # ============================================================================
 # Convenience Functions
 # ============================================================================
-
-
-def get_tracker(db_path: str = ".latentgate_costs.db") -> CostTracker:
-    """Get a cost tracker instance."""
-    return CostTracker(db_path)

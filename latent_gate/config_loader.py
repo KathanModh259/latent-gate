@@ -319,23 +319,6 @@ def _dict_to_config(data: Dict[str, Any]) -> PipelineConfig:
 
 
 # ============================================================================
-# Default Config Generation
-# ============================================================================
-
-
-def generate_default_config(filepath: str = "latentgate.yaml"):
-    """
-    Generate a default configuration file.
-
-    Args:
-        filepath: Output file path
-    """
-    config = PipelineConfig()
-    save_config(config, filepath)
-    logger.info(f"Generated default config at {filepath}")
-
-
-# ============================================================================
 # Convenience Functions
 # ============================================================================
 

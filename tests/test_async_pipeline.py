@@ -34,7 +34,7 @@ async def test_query_text_async(mock_query_text, async_pipeline):
         result = await pipeline.query_text("some text", question="q", mode="auto")
 
         assert result["answer"] == "text async answer"
-        mock_query_text.assert_called_once_with("some text", "q", "auto")
+        mock_query_text.assert_called_once_with("some text", question="q", mode="auto")
 
 
 @pytest.mark.asyncio
@@ -48,3 +48,14 @@ async def test_query_batch_async(mock_query_batch, async_pipeline):
         assert len(result) == 1
         assert result[0]["answer"] == "1"
         mock_query_batch.assert_called_once()
+
+
+@pytest.mark.asyncio
+@patch("latent_gate.async_pipeline.LatentGatePipeline.query_text")
+async def test_query_many_texts_keeps_order(mock_query_text, async_pipeline):
+    mock_query_text.side_effect = lambda text, question: {"answer": text + question}
+
+    async with async_pipeline as pipeline:
+        results = await pipeline.query_many_texts(["a", "b", "c"], "?", max_concurrent=2)
+
+    assert [r["answer"] for r in results] == ["a?", "b?", "c?"]
