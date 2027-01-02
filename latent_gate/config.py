@@ -84,6 +84,8 @@ class PipelineConfig:
     # ---- Ollama Generation Options ----
     temperature: float = 0.1
     request_timeout: int = 120
+    # Sampling temperature for the answering model (not sent to Anthropic)
+    remote_temperature: float = 0.3
     # Max tokens the cloud model may generate per answer (was hard-coded to 500,
     # which silently truncated long answers and generated code)
     max_output_tokens: int = 4096

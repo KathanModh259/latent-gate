@@ -1,21 +1,11 @@
-<!-- markdownlint-disable -->
-# LatentGate Token Optimization Rules for Cursor
+# LatentGate rules for Cursor
 
-Add this file to your project root as `.cursorrules` to make Cursor
-automatically use LatentGate for token compression.
+Needs the LatentGate MCP server (see mcp_config.json next to this file).
 
-## Token Optimization Strategy
-
-You have access to LatentGate, a local compression pipeline running on
-the user's machine. Use it proactively to save token costs.
-
-### When to compress images
-
-- User attaches a screenshot or image file
-- User asks to analyze visual content
-- Image is referenced in code (uploads, assets, etc.)
-
-Call:
-
-```bash
-python -m latent_gate <image_path> "<question>" --provider ollama
+- To understand a large log, JSON dump, data export or document, call
+  `read_file_optimized` instead of reading it raw. Pass `question` when you know
+  what you are looking for.
+- To shrink long text you already have, call `optimize_text`.
+- Read files you are about to edit directly, not through LatentGate.
+- `compress_image` describes an image with a local Ollama model. Look at the image
+  itself when exact text or layout matters.

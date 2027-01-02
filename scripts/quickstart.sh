@@ -136,7 +136,11 @@ pull_model() {
     echo -e "${GREEN}  ✓ $model ($label) already pulled${NC}"
   else
     echo -e "  → Pulling $model ($label)..."
-    docker exec "$OLLAMA_CONTAINER" ollama pull "$model" 2>&1 | tail -1
+    if docker exec "$OLLAMA_CONTAINER" true &>/dev/null; then
+      docker exec "$OLLAMA_CONTAINER" ollama pull "$model" 2>&1 | tail -1
+    else
+      ollama pull "$model" 2>&1 | tail -1  # Ollama runs on the host, not in our container
+    fi
     echo -e "${GREEN}  ✓ $model pulled${NC}"
   fi
 }
@@ -166,11 +170,10 @@ source "$VENV_DIR/bin/activate" 2>/dev/null || source "$VENV_DIR/Scripts/activat
 echo -e "  Installing LatentGate..."
 pip install -e ".[api]" --quiet 2>&1 | tail -1
 
-# Kill any existing instance on the port
-if command -v lsof &>/dev/null; then
-  kill $(lsof -ti :$API_PORT) 2>/dev/null || true
-elif command -v fuser &>/dev/null; then
-  fuser -k "${API_PORT}/tcp" 2>/dev/null || true
+# Never kill whatever is on the port: it may not be ours
+if (exec 3<>"/dev/tcp/127.0.0.1/$API_PORT") 2>/dev/null; then
+  echo -e "${RED}✗ Port $API_PORT is already in use. Stop that program or pass --port.${NC}"
+  exit 1
 fi
 
 # Start API server in background

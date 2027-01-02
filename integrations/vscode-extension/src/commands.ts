@@ -221,31 +221,27 @@ export function registerCommands(
     // Setup MCP
     context.subscriptions.push(
         vscode.commands.registerCommand('latentGate.setupMcp', async () => {
-            const config = vscode.workspace.getConfiguration('copilot');
-            const mcpConfig = {
-                'latent-gate': {
-                    command: 'latent-gate-mcp',
-                    args: [],
-                },
+            const server = {
+                command: 'uvx',
+                args: ['--from', 'latent-gate[mcp,tokens]', 'latent-gate-mcp'],
             };
 
-            // Try to configure for Copilot Chat
-            try {
-                const currentConfig = config.get<any>('chat.mcpServers', {});
-                const updated = { ...currentConfig, ...mcpConfig };
-                await config.update('chat.mcpServers', updated, vscode.ConfigurationTarget.Global);
-                vscode.window.showInformationMessage(
-                    'LatentGate: MCP server configured for Copilot Chat'
-                );
-            } catch {
-                // Fallback: show manual instructions
-                const configJson = JSON.stringify(mcpConfig, null, 2);
-                const doc = await vscode.workspace.openTextDocument({
-                    content: `# LatentGate MCP Configuration\n\nAdd this to your VSCode settings.json:\n\n\`\`\`json\n${configJson}\n\`\`\`\n\nOr add to Copilot Chat MCP settings.`,
-                    language: 'markdown',
-                });
-                await vscode.window.showTextDocument(doc);
+            // VS Code's own install link: it shows the server and asks before adding it
+            const link = `${vscode.env.uriScheme}:mcp/install?${encodeURIComponent(
+                JSON.stringify({ name: 'latent-gate', ...server })
+            )}`;
+            if (vscode.env.uriScheme.startsWith('vscode') &&
+                await vscode.env.openExternal(vscode.Uri.parse(link))) {
+                return;
             }
+
+            // Other editors (Cursor, Windsurf, ...): show the config to paste
+            const configJson = JSON.stringify({ mcpServers: { 'latent-gate': server } }, null, 2);
+            const doc = await vscode.workspace.openTextDocument({
+                content: `# LatentGate MCP Configuration\n\nAdd this to your editor's MCP settings (needs [uv](https://docs.astral.sh/uv/)):\n\n\`\`\`json\n${configJson}\n\`\`\`\n`,
+                language: 'markdown',
+            });
+            await vscode.window.showTextDocument(doc);
         })
     );
 }

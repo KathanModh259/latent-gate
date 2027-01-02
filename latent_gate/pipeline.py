@@ -1,5 +1,5 @@
 """
-LatentGatePipeline — Main orchestrator (v1.0.0)
+LatentGatePipeline — Main orchestrator
 
 Features:
   1. Shared FastClient across all components (connection pooling)
@@ -57,9 +57,14 @@ class _FallbackDecoderWrapper:
             raise
 
     def decode_stream(self, compact_input: str, user_query: str):
+        started = False
         try:
-            yield from self.primary.decode_stream(compact_input, user_query)
+            for chunk in self.primary.decode_stream(compact_input, user_query):
+                started = True
+                yield chunk
         except (ConnectionError, TimeoutError, PermissionError, Exception) as e:
+            if started:  # a second full answer after half of the first would be garbage
+                raise
             logger.warning(f"Primary streaming failed ({e}), falling back to Ollama")
             if self.fallback:
                 yield from self.fallback.decode_stream(compact_input, user_query)
@@ -224,7 +229,7 @@ class LatentGatePipeline:
         else:
             logger.info("STAGE 2: Remote Decoding")
             remote_start = time.time()
-            decoder = self._get_decoder()
+            decoder = self.get_decoder()
             answer, api_usage = decoder.decode(compact_input, question)
             remote_ms = (time.time() - remote_start) * 1000
             with self._state_lock:
@@ -266,10 +271,7 @@ class LatentGatePipeline:
         adaptive_mode = mode
         if self.config.adaptive_compression:
             complexity = self._estimate_complexity(text)
-            max_tokens = self._adaptive_max_tokens(complexity)
-            logger.info(
-                f"Adaptive compression: complexity={complexity:.2f}, max_tokens={max_tokens}"
-            )
+            logger.info(f"Adaptive compression: complexity={complexity:.2f}")
             if mode == "auto":
                 if complexity < 0.3:
                     adaptive_mode = "compress"
@@ -296,7 +298,7 @@ class LatentGatePipeline:
             logger.info("STAGE 2: Remote Decoding")
             remote_start = time.time()
             final_q = question or text_payload.intent or ""
-            decoder = self._get_decoder()
+            decoder = self.get_decoder()
             try:
                 answer, api_usage = decoder.decode(compact_input, final_q)
             except (ConnectionError, PermissionError) as e:
@@ -347,7 +349,7 @@ class LatentGatePipeline:
             answer, api_usage, remote_ms = "", None, 0.0
         else:
             remote_start = time.time()
-            decoder = self._get_decoder()
+            decoder = self.get_decoder()
             answer, api_usage = decoder.decode(compact_input, new_question)
             remote_ms = (time.time() - remote_start) * 1000
 
@@ -389,7 +391,7 @@ class LatentGatePipeline:
             answer, api_usage, remote_ms = "", None, 0.0
         else:
             remote_start = time.time()
-            decoder = self._get_decoder()
+            decoder = self.get_decoder()
             answer, api_usage = decoder.decode(compact_input, question)
             remote_ms = (time.time() - remote_start) * 1000
 
@@ -454,7 +456,7 @@ class LatentGatePipeline:
                 answer, api_usage, remote_ms = "", None, 0.0
             else:
                 remote_start = time.time()
-                decoder = self._get_decoder()
+                decoder = self.get_decoder()
                 answer, api_usage = decoder.decode(combined, final_q)
                 remote_ms = (time.time() - remote_start) * 1000
 
@@ -595,7 +597,7 @@ class LatentGatePipeline:
         logger.info("Streaming image query")
         payload = self.local_processor.process(image_path)
         compact_input = payload.to_compact_prompt()
-        decoder = self._get_decoder()
+        decoder = self.get_decoder()
         yield from decoder.decode_stream(compact_input, question)
 
     def query_text_stream(self, text: str, question: str = "", mode: str = "auto"):
@@ -603,7 +605,7 @@ class LatentGatePipeline:
         text_payload = self.text_processor.compress(text, mode=mode, question=question)
         compact_input = text_payload.to_compact_prompt()
         final_q = question or text_payload.intent or ""
-        decoder = self._get_decoder()
+        decoder = self.get_decoder()
         yield from decoder.decode_stream(compact_input, final_q)
 
     def query_universal_stream(self, text: str = "", image: str = "", question: str = ""):
@@ -614,7 +616,7 @@ class LatentGatePipeline:
             text_payload = self.text_processor.compress(text, "auto", question)
             combined = f"[VISUAL]: {image_payload.to_compact_prompt()} | [TEXT]: {text_payload.to_compact_prompt()}"
             final_q = question or text_payload.intent or "Analyze the image and text together."
-            decoder = self._get_decoder()
+            decoder = self.get_decoder()
             yield from decoder.decode_stream(combined, final_q)
         elif has_image:
             yield from self.query_stream(image, question or "Describe this image.")
@@ -677,13 +679,22 @@ class LatentGatePipeline:
     # Offline-First & Fallback Decoder
     # ================================================================
 
-    def _get_decoder(self):
-        """Get the appropriate decoder (offline, remote, or fallback to Ollama)."""
+    def get_decoder(self, **overrides):
+        """
+        Get the appropriate decoder (offline, remote, or fallback to Ollama).
+
+        `overrides` are PipelineConfig fields for this call only, e.g. remote_temperature.
+        """
         if self.config.offline_first and self._offline_decoder:
             return self._offline_decoder
+        remote = self.remote_decoder
+        if overrides:
+            remote = create_decoder(
+                dataclasses.replace(self.config, **overrides), client=self.client
+            )
         if self._fallback_decoder:
-            return _FallbackDecoderWrapper(self.remote_decoder, self._fallback_decoder)
-        return self.remote_decoder
+            return _FallbackDecoderWrapper(remote, self._fallback_decoder)
+        return remote
 
     # ================================================================
     # Adaptive Compression
@@ -713,9 +724,6 @@ class LatentGatePipeline:
         if any(f in text for f in ["```", "def ", "class "]):
             complexity += 0.1
         return min(complexity, 1.0)
-
-    def _adaptive_max_tokens(self, complexity: float) -> int:
-        return int(200 + (complexity * 300))
 
     # ================================================================
     # Semantic Deduplication

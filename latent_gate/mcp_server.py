@@ -317,6 +317,7 @@ async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
             # Ollama-backed tools: pipeline creation imports ML libs and warms models
             pipeline = await asyncio.to_thread(get_pipeline)
             response = await asyncio.to_thread(_run_pipeline_tool, pipeline, name, arguments)
+        _track(response)
         return [types.TextContent(type="text", text=json.dumps(response, indent=2))]
 
     except FileNotFoundError as e:
@@ -413,7 +414,35 @@ def _tool_count_tokens(arguments: dict) -> dict:
     return {"tokens": count_tokens(arguments["text"]), "token_counter": token_counter_name()}
 
 
+# Token savings since the server started. Only touched on the event loop.
+_session = {"calls": 0, "original_tokens": 0, "tokens_saved": 0}
+
+
+def _track(response: dict) -> None:
+    """Add one compression result to the session totals (other tools' results are ignored)."""
+    if "savings_pct" in response:  # optimizer tools
+        saved = response["original_tokens"] - response["optimized_tokens"]
+    elif "tokens_saved" in response and "compact_payload" in response:  # compress_* tools
+        saved = response["tokens_saved"]
+    else:
+        return
+    _session["calls"] += 1
+    _session["tokens_saved"] += saved
+    _session["original_tokens"] += response.get(
+        "original_tokens", saved + response.get("tokens_estimated", 0)
+    )
+
+
+def _tool_get_stats(arguments: dict) -> dict:
+    pct = 100 * _session["tokens_saved"] / max(_session["original_tokens"], 1)
+    return {
+        "session_stats": {**_session, "average_savings": f"{pct:.1f}%"},
+        "note": "Stats reset when MCP server restarts",
+    }
+
+
 _OPTIMIZER_TOOLS = {
+    "get_stats": _tool_get_stats,
     "read_file_optimized": _tool_read_file_optimized,
     "optimize_text": _tool_optimize_text,
     "fetch_url_optimized": _tool_fetch_url_optimized,
@@ -473,11 +502,6 @@ def _run_pipeline_tool(pipeline, name: str, arguments: dict) -> dict:
                 arguments["documents"], arguments["question"], compress_only=True
             )
         )
-    if name == "get_stats":
-        return {
-            "session_stats": pipeline.selective_decoder.stats,
-            "note": "Stats reset when MCP server restarts",
-        }
     return {"error": f"Unknown tool: {name}"}
 
 

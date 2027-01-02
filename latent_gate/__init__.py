@@ -5,17 +5,6 @@ VL-JEPA inspired pipeline that compresses images, text, conversations,
 and RAG documents locally via Ollama, then sends compact payloads to
 any LLM API.
 
-New in v1.0.0:
-  - True embedding similarity (cosine similarity via sentence-transformers)
-  - FastAPI server wrapper for web applications
-  - Direct video file input with automatic frame extraction
-  - Cost tracking dashboard with analytics
-  - Async support for non-blocking operations
-  - Batch processing optimization
-  - Streaming responses
-  - Configuration persistence (YAML/TOML)
-  - Docker support
-
 Usage:
     from latent_gate import LatentGatePipeline, PipelineConfig
 

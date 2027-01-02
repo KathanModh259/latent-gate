@@ -16,8 +16,8 @@ First off, thanks for considering contributing! 🎉
 
 ### 🔧 Pull Requests
 
-1. **Fork** the repo and create your branch from `main`
-2. **Install** dev dependencies: `pip install -r requirements-dev.txt`
+1. **Fork** the repo and create your branch from `master`
+2. **Install** dev dependencies: `pip install -e ".[dev,api,mcp]"`
 3. **Write tests** for any new functionality
 4. **Run tests**: `pytest tests/`
 5. **Format** your code: `black latent_gate/`
@@ -47,8 +47,7 @@ git clone https://github.com/KathanModh259/latent-gate.git
 cd latent-gate
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
+pip install -e ".[dev,api,mcp]"
 ```
 
 ## License

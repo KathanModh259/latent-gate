@@ -4,10 +4,9 @@ Tests cover internal methods that don't require Ollama:
   - _FallbackDecoderWrapper
   - Semantic deduplication (_query_hash, _is_duplicate, _cache_result)
   - Complexity estimation (_estimate_complexity)
-  - Adaptive max tokens (_adaptive_max_tokens)
   - Result builder (_build_result)
   - _reset_if_mode_changed
-  - _get_decoder
+  - get_decoder
   - Mode reset logic
 """
 
@@ -182,22 +181,6 @@ class TestComplexityEstimation:
         """Empty text should have minimal complexity."""
         c = pipeline._estimate_complexity("")
         assert c >= 0.0
-
-
-class TestAdaptiveMaxTokens:
-    """Tests for _adaptive_max_tokens."""
-
-    def test_low_complexity(self, pipeline):
-        """Low complexity should return fewer tokens."""
-        assert pipeline._adaptive_max_tokens(0.0) == 200
-
-    def test_high_complexity(self, pipeline):
-        """High complexity should return more tokens."""
-        assert pipeline._adaptive_max_tokens(1.0) == 500
-
-    def test_medium_complexity(self, pipeline):
-        """Medium complexity should return intermediate tokens."""
-        assert pipeline._adaptive_max_tokens(0.5) == 350
 
 
 class TestModeReset:
@@ -418,7 +401,7 @@ class TestResultBuilder:
 
 
 class TestGetDecoder:
-    """Tests for _get_decoder method."""
+    """Tests for get_decoder method."""
 
     def test_offline_first_returns_offline_decoder(self, pipeline):
         """When offline_first is True, the offline decoder should be returned."""
@@ -426,7 +409,7 @@ class TestGetDecoder:
         pipeline._offline_decoder = MagicMock()
         pipeline._offline_decoder.decode.return_value = ("offline", {})
 
-        decoder = pipeline._get_decoder()
+        decoder = pipeline.get_decoder()
         result, usage = decoder.decode("input", "q")
         assert result == "offline"
 
@@ -435,7 +418,7 @@ class TestGetDecoder:
         pipeline.config.offline_first = False
         pipeline._fallback_decoder = MagicMock()
 
-        decoder = pipeline._get_decoder()
+        decoder = pipeline.get_decoder()
         assert isinstance(decoder, _FallbackDecoderWrapper)
         assert decoder.primary is pipeline.remote_decoder
         assert decoder.fallback is pipeline._fallback_decoder
@@ -445,7 +428,7 @@ class TestGetDecoder:
         pipeline.config.offline_first = False
         pipeline._fallback_decoder = None
 
-        decoder = pipeline._get_decoder()
+        decoder = pipeline.get_decoder()
         assert decoder is pipeline.remote_decoder
 
 

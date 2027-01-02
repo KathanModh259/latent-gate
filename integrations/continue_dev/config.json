@@ -4,8 +4,8 @@
       {
         "transport": {
           "type": "stdio",
-          "command": "python",
-          "args": ["-m", "latent_gate.mcp_server"]
+          "command": "uvx",
+          "args": ["--from", "latent-gate[mcp,tokens]", "latent-gate-mcp"]
         }
       }
     ]

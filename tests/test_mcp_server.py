@@ -148,3 +148,19 @@ def test_http_requires_bearer_key(monkeypatch):
         ok = client.post("/mcp", json=body, headers={**headers, "Authorization": "Bearer secret"})
         assert ok.status_code == 200
         assert "optimize_text" in {t["name"] for t in ok.json()["result"]["tools"]}
+
+
+@pytest.mark.asyncio
+@patch("latent_gate.mcp_server.get_pipeline")
+async def test_get_stats_counts_optimizer_savings_without_ollama(mock_get_pipeline):
+    async def stats():
+        return json.loads((await call_tool("get_stats", {}))[0].text)["session_stats"]
+
+    before = await stats()
+    log = "\n".join(f"2026-09-24 12:00:{i:02d} ERROR worker id={i} timeout" for i in range(50))
+    result = json.loads((await call_tool("optimize_text", {"text": log}))[0].text)
+    after = await stats()
+    assert after["calls"] == before["calls"] + 1
+    saved = result["original_tokens"] - result["optimized_tokens"]
+    assert after["tokens_saved"] - before["tokens_saved"] == saved > 0
+    mock_get_pipeline.assert_not_called()

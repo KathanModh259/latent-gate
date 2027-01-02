@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import time
+import uuid
 import tempfile
 import asyncio
 from typing import Optional, List
@@ -45,8 +46,9 @@ try:
     )
     from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import JSONResponse
-    from pydantic import BaseModel, Field
+    from fastapi.concurrency import iterate_in_threadpool
+    from fastapi.responses import JSONResponse, StreamingResponse
+    from pydantic import BaseModel, Field, field_validator
 except ImportError as e:
     raise ImportError(
         "FastAPI dependencies not installed.\n"
@@ -56,6 +58,7 @@ except ImportError as e:
 
 from latent_gate.config import PipelineConfig
 from latent_gate.config_loader import get_config
+from latent_gate.optimizer import count_tokens
 from latent_gate.pipeline import LatentGatePipeline
 from latent_gate.remote_decoder import RemoteDecodeError
 from latent_gate.metrics import (
@@ -81,7 +84,6 @@ logger = logging.getLogger("latent_gate.api")
 
 MAX_UPLOAD_SIZE = 20 * 1024 * 1024  # 20MB max upload
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
-REQUEST_TIMEOUT = 300  # seconds
 _RATE_LIMIT_CLEANUP_INTERVAL = 300  # seconds between IP cleanup sweeps
 _last_rate_limit_cleanup: float = 0.0
 
@@ -458,17 +460,16 @@ class SafeJSONASGIMiddleware:
                     body_bytes = clean_json_quotes(body_str).encode("utf-8")
 
                 # Re-create receive channel
-                body_offset = 0
+                body_sent = False
 
                 async def new_receive():
-                    nonlocal body_offset
-                    chunk = body_bytes[body_offset:]
-                    body_offset = len(body_bytes)
-                    return {
-                        "type": "http.request",
-                        "body": chunk,
-                        "more_body": False,
-                    }
+                    nonlocal body_sent
+                    if body_sent:
+                        # Wait for the real disconnect: streaming responses poll for it,
+                        # and answering with empty bodies spins the event loop forever
+                        return await receive()
+                    body_sent = True
+                    return {"type": "http.request", "body": body_bytes, "more_body": False}
 
                 await self.app(scope, new_receive, send)
                 return
@@ -836,6 +837,7 @@ async def compress_batch(request: BatchCompressRequest, http_request: Request):
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
 
     try:
+        validate_documents_length(request.texts)
         start_time = time.time()
 
         async def _compress_single(index: int, text: str) -> BatchCompressItem:
@@ -873,7 +875,7 @@ async def compress_batch(request: BatchCompressRequest, http_request: Request):
         total_saved = sum(r.tokens_saved for r in results)
         avg_ratio = total_original / max(total_compressed, 1)
 
-        await _record_query({"tokens_saved": total_saved})
+        await _record_query({"tokens_saved": total_saved, "original_tokens": total_original})
 
         return BatchCompressResponse(
             results=sorted(results, key=lambda r: r.index),
@@ -893,11 +895,24 @@ async def compress_batch(request: BatchCompressRequest, http_request: Request):
 # ============================================================================
 
 
+_SYSTEM_ROLES = ("system", "developer")
+
+
 class OpenAIChatMessage(BaseModel):
     """OpenAI-compatible chat message format."""
 
     role: str = Field(..., description="Message role: system, user, or assistant")
     content: str = Field(..., description="Message content")
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def _join_text_parts(cls, value):
+        """Accept OpenAI's list form of content, as long as every part is text."""
+        if isinstance(value, list):
+            if not all(isinstance(p, dict) and p.get("type") == "text" for p in value):
+                raise ValueError("only text content parts are supported")
+            return "\n".join(str(p.get("text", "")) for p in value)
+        return value
 
 
 class OpenAIChatRequest(BaseModel):
@@ -908,7 +923,9 @@ class OpenAIChatRequest(BaseModel):
     )
     messages: List[OpenAIChatMessage] = Field(..., min_length=1, description="Chat messages")
     temperature: Optional[float] = Field(None, ge=0, le=2, description="Sampling temperature")
-    max_tokens: Optional[int] = Field(None, ge=1, le=4096, description="Maximum tokens to generate")
+    max_tokens: Optional[int] = Field(
+        None, ge=1, description="Maximum tokens to generate (capped at the server's limit)"
+    )
     stream: Optional[bool] = Field(False, description="Whether to stream the response")
 
 
@@ -945,108 +962,104 @@ async def openai_chat_completions(request: OpenAIChatRequest, http_request: Requ
     OpenAI-compatible chat completions endpoint.
 
     Accepts the standard OpenAI request format, runs LatentGate compression
-    on the conversation, then returns a response. This lets any tool that
-    supports OpenAI's API automatically use LatentGate compression.
+    on the conversation, then returns (or streams) the remote model's answer.
+    This lets any tool that supports OpenAI's API use LatentGate compression.
     """
-    global pipeline
     _check_rate_limit(http_request)
 
     if not pipeline:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
 
-    # Validate before try block so HTTPException bypasses error handling
-    user_messages = [m for m in request.messages if m.role == "user"]
-    system_message = next((m.content for m in request.messages if m.role == "system"), None)
-
-    if not user_messages:
+    # System instructions are kept verbatim (not compressed) so behavior rules survive
+    system = "\n\n".join(m.content for m in request.messages if m.role in _SYSTEM_ROLES)
+    turns = [m for m in request.messages if m.role not in _SYSTEM_ROLES]
+    if not any(m.role == "user" for m in turns):
         raise HTTPException(status_code=400, detail="No user message found in request")
 
     try:
+        validate_conversation_length([m.model_dump() for m in request.messages])
 
-        # Combine all user messages for compression
-        full_user_text = "\n".join(m.content for m in user_messages)
-        last_question = user_messages[-1].content
+        # The history and the latest message are compressed separately, so shrinking a
+        # long history can never blur what is being asked now.
+        *history, last = turns
+        parts = [last.content]
+        if history:
+            transcript = "\n\n".join(f"{m.role.capitalize()}: {m.content}" for m in history)
+            parts = [transcript, f"{last.role.capitalize()}: {last.content}"]
+        compressed = [await _run_pipeline_call(pipeline.compress_prompt, p) for p in parts]
+        decoder_input = "\n\n".join(c["compressed_prompt"] for c in compressed)
+        if system:
+            decoder_input = f"System instructions:\n{system}\n\n{decoder_input}"
+        prompt_tokens = sum(c["compressed_tokens"] for c in compressed)
+        saved = {
+            "original_tokens": sum(c["original_tokens"] for c in compressed),
+            "tokens_saved": sum(c["tokens_saved"] for c in compressed),
+        }
 
-        # Step 1: Compress locally via LatentGate
-        compressed = await _run_pipeline_call(pipeline.compress_prompt, full_user_text)
-        compressed_text = compressed.get("compressed_prompt", full_user_text)
-        # System instructions are kept verbatim (not compressed) so behavior rules survive
-        decoder_input = (
-            f"System instructions:\n{system_message}\n\n{compressed_text}"
-            if system_message
-            else compressed_text
-        )
-
-        original_tokens = compressed.get("original_tokens", len(full_user_text.split()))
-        compressed_tokens = compressed.get("compressed_tokens", len(compressed_text.split()))
-
-        # Step 2: Forward compressed prompt directly to the remote decoder
-        # (Skip query_text to avoid double compression and auto-detect issues)
-        try:
-            answer, api_usage = await _run_pipeline_call(
-                pipeline.remote_decoder.decode, decoder_input, last_question
+        overrides = {}
+        if request.temperature is not None:
+            overrides["remote_temperature"] = request.temperature
+        if request.max_tokens:
+            overrides["max_output_tokens"] = min(
+                request.max_tokens, pipeline.config.max_output_tokens
             )
-            completion_tokens = api_usage.get("completion_tokens", 0) if api_usage else 0
-            response_content = (
-                f"[⚡ LatentGate: ~{original_tokens} → ~{compressed_tokens} tokens | "
-                f"Saved ~{compressed.get('tokens_saved', 0)} | "
-                f"{compressed.get('compression_ratio', '1.0x')}x compression]\n\n"
-                f"{answer}"
-            )
-            return OpenAIChatResponse(
-                id=f"chatcmpl-{int(time.time())}",
-                created=int(time.time()),
-                model=f"latent-gate+{pipeline.config.remote_provider}",
-                choices=[
-                    OpenAIChatChoice(
-                        index=0,
-                        message=OpenAIChatMessage(
-                            role="assistant",
-                            content=response_content,
-                        ),
-                        finish_reason="stop",
-                    )
-                ],
-                usage=OpenAIUsage(
-                    prompt_tokens=compressed_tokens,
-                    completion_tokens=completion_tokens,
-                    total_tokens=compressed_tokens + completion_tokens,
-                ),
-            )
-        except Exception as e:
-            logger.warning(f"Remote LLM call failed, returning compressed prompt: {e}")
+        decoder = pipeline.get_decoder(**overrides)
+        head = {
+            "id": f"chatcmpl-{uuid.uuid4().hex}",
+            "created": int(time.time()),
+            "model": f"latent-gate+{pipeline.config.remote_provider}",
+        }
 
-        # Fallback: return compressed prompt directly if remote unavailable
-        response_content = (
-            f"[⚡ LatentGate: ~{original_tokens} → ~{compressed_tokens} tokens | "
-            f"Saved ~{compressed.get('tokens_saved', 0)} | "
-            f"{compressed.get('compression_ratio', '1.0x')}x compression]\n\n"
-            f"{compressed_text}"
-        )
+        if request.stream:
+            chunks = decoder.decode_stream(decoder_input, "")
+            # Pull the first chunk now, so a failing provider is an HTTP error, not a
+            # 200 with an empty stream
+            first = await _run_pipeline_call(next, chunks, None)
+            if first is None:
+                raise RemoteDecodeError("Remote model returned an empty stream")
+            await _record_query(saved)
+            return StreamingResponse(
+                _openai_stream(head, first, chunks), media_type="text/event-stream"
+            )
 
+        answer, api_usage = await _run_pipeline_call(decoder.decode, decoder_input, "")
+        await _record_query(saved)
+        api_usage = api_usage or {}
+        prompt_tokens = api_usage.get("prompt_tokens") or prompt_tokens
+        completion_tokens = api_usage.get("completion_tokens") or count_tokens(answer)
         return OpenAIChatResponse(
-            id=f"chatcmpl-{int(time.time())}",
-            created=int(time.time()),
-            model="latent-gate",
-            choices=[
-                OpenAIChatChoice(
-                    index=0,
-                    message=OpenAIChatMessage(
-                        role="assistant",
-                        content=response_content,
-                    ),
-                    finish_reason="stop",
-                )
-            ],
+            **head,
+            choices=[OpenAIChatChoice(message=OpenAIChatMessage(role="assistant", content=answer))],
             usage=OpenAIUsage(
-                prompt_tokens=compressed_tokens,
-                completion_tokens=0,
-                total_tokens=compressed_tokens,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=prompt_tokens + completion_tokens,
             ),
         )
 
     except Exception as e:
         raise _handle_api_error(e, "OpenAI-compatible endpoint")
+
+
+async def _openai_stream(head: dict, first: str, chunks):
+    """Yield decoder chunks as OpenAI chat.completion.chunk server-sent events."""
+
+    def event(delta: dict, finish_reason: Optional[str] = None) -> str:
+        choice = {"index": 0, "delta": delta, "finish_reason": finish_reason}
+        body = {**head, "object": "chat.completion.chunk", "choices": [choice]}
+        return f"data: {json.dumps(body)}\n\n"
+
+    yield event({"role": "assistant", "content": first})
+    try:
+        async with app.state.request_semaphore:
+            async for piece in iterate_in_threadpool(chunks):
+                yield event({"content": piece})
+    except Exception as e:
+        logger.error(f"Stream interrupted: {e}")
+        yield f"data: {json.dumps({'error': {'message': sanitize_external_error(e)}})}\n\n"
+        return
+    yield event({}, "stop")
+    yield "data: [DONE]\n\n"
 
 
 # ============================================================================

@@ -3,6 +3,8 @@
 Requires Ollama running locally. Tests are skipped if Ollama is unavailable.
 """
 
+import os
+
 import pytest
 
 LONG_PROMPT = (
@@ -26,13 +28,13 @@ LONG_PROMPT = (
 @pytest.fixture(scope="module")
 def pipeline():
     """Create a LatentGate pipeline instance (module-scoped for efficiency)."""
-    from latent_gate import LatentGatePipeline, PipelineConfig
+    from latent_gate import LatentGatePipeline, get_config
 
-    config = PipelineConfig(
-        remote_provider="ollama",
-        remote_model="llama3:8b",
-        log_level="ERROR",
-    )
+    # Set LATENTGATE_* variables to run this against the models you have pulled
+    config = get_config()
+    config.remote_provider = "ollama"
+    config.remote_model = os.getenv("LATENTGATE_REMOTE_MODEL", "llama3:8b")
+    config.log_level = "ERROR"
     pl = LatentGatePipeline(config, preload=False)
     yield pl
     pl.close()

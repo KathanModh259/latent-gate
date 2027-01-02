@@ -110,7 +110,7 @@ def test_openai_basic_request(mock_pipeline_class, test_client):
         "compression_ratio": "1.0x",
         "processing_time_ms": 10.0,
     }
-    mock_pipeline.remote_decoder.decode.return_value = (
+    mock_pipeline.get_decoder.return_value.decode.return_value = (
         "Compressed response",
         {"completion_tokens": 20},
     )
@@ -133,6 +133,73 @@ def test_openai_basic_request(mock_pipeline_class, test_client):
         assert len(data["choices"]) == 1
         assert "compressed" in data["choices"][0]["message"]["content"].lower()
         assert "usage" in data
+
+
+def _echo_pipeline(mock_pipeline_class):
+    """A pipeline whose compressor returns its input, so tests can see what was sent."""
+    mock_pipeline = mock_pipeline_class.return_value
+    mock_pipeline.config.remote_provider = "openai"
+    mock_pipeline.config.max_output_tokens = 4096
+    mock_pipeline.compress_prompt.side_effect = lambda text: {
+        "compressed_prompt": text,
+        "original_tokens": 10,
+        "compressed_tokens": 5,
+        "tokens_saved": 5,
+    }
+    return mock_pipeline.get_decoder
+
+
+@patch("latent_gate.api_server.LatentGatePipeline")
+def test_openai_keeps_the_whole_conversation_and_options(mock_pipeline_class, test_client):
+    get_decoder = _echo_pipeline(mock_pipeline_class)
+    get_decoder.return_value.decode.return_value = ("Blue.", {"completion_tokens": 2})
+    with TestClient(test_client) as client:
+        data = client.post(
+            "/v1/chat/completions",
+            json={
+                "messages": [
+                    {"role": "user", "content": "Pick a colour"},
+                    {"role": "assistant", "content": "I pick blue"},
+                    {"role": "user", "content": [{"type": "text", "text": "Which one was it?"}]},
+                ],
+                "temperature": 0,
+                "max_tokens": 9000,
+            },
+        ).json()
+        stats = client.get("/stats").json()
+    sent = get_decoder.return_value.decode.call_args.args[0]
+    assert sent == "User: Pick a colour\n\nAssistant: I pick blue\n\nUser: Which one was it?"
+    get_decoder.assert_called_with(remote_temperature=0, max_output_tokens=4096)
+    assert data["choices"][0]["message"]["content"] == "Blue."  # no banner
+    assert stats["average_compression_ratio"] > 1
+
+
+@patch("latent_gate.api_server.LatentGatePipeline")
+def test_openai_streaming(mock_pipeline_class, test_client):
+    get_decoder = _echo_pipeline(mock_pipeline_class)
+    get_decoder.return_value.decode_stream.return_value = iter(["Hel", "lo"])
+    body = {"messages": [{"role": "user", "content": "Hi"}], "stream": True}
+    with TestClient(test_client) as client:
+        res = client.post("/v1/chat/completions", json=body)
+        get_decoder.return_value.decode_stream.return_value = iter([])
+        assert client.post("/v1/chat/completions", json=body).status_code == 502
+    events = [line[6:] for line in res.text.splitlines() if line.startswith("data: ")]
+    assert events.pop() == "[DONE]"
+    choices = [json.loads(e)["choices"][0] for e in events]
+    assert "".join(c["delta"].get("content", "") for c in choices) == "Hello"
+    assert choices[-1]["finish_reason"] == "stop"
+
+
+@patch("latent_gate.api_server.LatentGatePipeline")
+def test_openai_provider_failure_is_an_error(mock_pipeline_class, test_client):
+    """A failed provider must not return the caller's own prompt as if it were an answer."""
+    get_decoder = _echo_pipeline(mock_pipeline_class)
+    get_decoder.return_value.decode.side_effect = ConnectionError("down")
+    with TestClient(test_client) as client:
+        res = client.post(
+            "/v1/chat/completions", json={"messages": [{"role": "user", "content": "Hi"}]}
+        )
+    assert res.status_code == 502
 
 
 @patch("latent_gate.api_server.LatentGatePipeline")

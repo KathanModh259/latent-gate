@@ -194,8 +194,8 @@ export class ToolsProvider implements vscode.WebviewViewProvider {
     <div class="config-section">
         <div class="config-code">{
   "latent-gate": {
-    "command": "latent-gate-mcp",
-    "args": []
+    "command": "uvx",
+    "args": ["--from", "latent-gate[mcp,tokens]", "latent-gate-mcp"]
   }
 }</div>
     </div>
