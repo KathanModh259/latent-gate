@@ -911,7 +911,7 @@ Custom Proprietary License — see [LICENSE](LICENSE).
 
 <div align="center">
 
-**Built by [Kathan Modh](https://github.com/KathanModh259)**
+**Built by [Kathan Modh](https://kathanmodh.com/), AI and backend software engineer** · [GitHub](https://github.com/KathanModh259)
 
 *Process locally. Send smart. Pay less.*
 
