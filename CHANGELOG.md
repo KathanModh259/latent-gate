@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-02
+
 ### Removed (breaking)
 
 - `latent_gate.plugin_system`, `latent_gate.multilang` (and the `multilang` extra) and
@@ -48,12 +50,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `read_file_optimized` returns source/config files unchanged unless `aggressive` or
   `max_tokens` is used
 - Filler removal no longer touches log lines (it closed up `error : failed`)
+- `docker-compose.yml` was invalid: Prometheus and Grafana sat under `volumes:`
+- `/query/conversation` and `/query/documents` now enforce the documented total size limit
+- README and integration claims that were never measured (speed percentages, "2.85x fewer calls",
+  "~80%") are gone
 - Empty TSV cells, repeated code paragraphs and Unicode joiners (emoji, Persian, Indic) are kept
 
 ### Added
 
 - `scripts/public_benchmark.py`: reproducible tests on Loghub, HotpotQA and MeetingBank-QA, with
   results in the README
+- 50-second explainer video (website and README)
+- One-click install links for Cursor and VS Code (README and website)
 
 ### Changed
 
@@ -64,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lines containing an ID named in `question` are never folded
 - JSON log lines and more timestamp styles are recognised; dated CSV rows are treated as data
 - README and tool descriptions quote measured results on public logs instead of ~90%
+- PyPI description and keywords now describe the MCP server and optimizer
 - Website rebuilt around a real in-browser demo: the published latent-gate package runs via
   Pyodide on the visitor's machine (nothing uploaded), with one-click samples and the three
   levels. Replaces a demo that called a non-existent API and showed mock output. Pricing now

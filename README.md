@@ -8,7 +8,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.4.2-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-orange.svg)](CHANGELOG.md)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Ollama](https://img.shields.io/badge/Ollama-local%20LLM-black.svg)](https://ollama.com)
 [![MCP](https://img.shields.io/badge/MCP-supported-purple.svg)](https://modelcontextprotocol.io)
@@ -18,6 +18,8 @@
 [![CI](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml)
 [![Downloads](https://img.shields.io/pypi/dm/latent-gate?logo=pypi)](https://pypi.org/project/latent-gate/)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/kathanmodh259/latent-gate)
+[![KathanModh259/latent-gate MCP server](https://glama.ai/mcp/servers/KathanModh259/latent-gate/badges/score.svg)](https://glama.ai/mcp/servers/KathanModh259/latent-gate)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-kathanmodh259-latent-gate-26041edf/badge.svg)](https://www.tensorblock.co/mcp/servers/github-kathanmodh259-latent-gate-26041edf)
 
 [**Use in Claude**](#use-it-in-claude) | [**Quick Start**](#quick-start) | [**Python API**](#python-api) | [**REST API**](#rest-api) | [**Monitoring**](#monitoring) | [**Load Testing**](#load-testing) | [**Deployment**](#vercel-deployment) | [**AI Tools**](#ai-coding-tool-integration-mcp) | [**Benchmarks**](#cost-benchmarks) | [**Contributing**](#contributing)
 
@@ -28,6 +30,10 @@
 ---
 
 ## See it work
+
+[![Watch LatentGate fold a 400-line log into 5 lines (50-second video)](https://kathanmodh259.github.io/latent-gate/video-poster.jpg)](https://kathanmodh259.github.io/latent-gate/#video)
+
+**[Watch the 50-second explainer →](https://kathanmodh259.github.io/latent-gate/#video)**
 
 **[Try it in your browser →](https://kathanmodh259.github.io/latent-gate/)** The real optimizer runs on your
 machine via WebAssembly; nothing you paste is uploaded.
@@ -52,6 +58,11 @@ Install it into Claude Code in one line, then ask *"read `app.log` and tell me w
 ```bash
 claude mcp add --scope user latent-gate -- uvx --from "latent-gate[mcp,tokens]" latent-gate-mcp
 ```
+
+Or add it to your editor in one click (needs [uv](https://docs.astral.sh/uv/)):
+
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=latent-gate&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJsYXRlbnQtZ2F0ZVttY3AsdG9rZW5zXSIsImxhdGVudC1nYXRlLW1jcCJdfQ%3D%3D)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_LatentGate-0098FF)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522latent-gate%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522--from%2522%252C%2522latent-gate%255Bmcp%252Ctokens%255D%2522%252C%2522latent-gate-mcp%2522%255D%257D)
 
 **What you can rely on:** the same input always gives the same output (so provider prompt caching keeps
 working); output is never larger than input; code blocks, URLs and quoted strings come back
@@ -90,7 +101,7 @@ LatentGate:   Image -> Local Ollama (FREE) -> Cloud LLM (200 tokens) -> Answer
 | **Local-First** | Vision and text compression runs on Ollama (free, no API key needed) |
 | **Token Optimizer** | Deterministic, fact-preserving compression: 66% fewer tokens on built-in samples ([benchmark](#cost-benchmarks)), 77% on real logs ([public datasets](#public-benchmarks)) |
 | **MCP Server** | Works with Claude Desktop, Cursor, Cline, Continue, Zed |
-| **Selective Decoding** | For video, only call API when scene changes (~2.85x fewer calls) with cosine similarity |
+| **Selective Decoding** | For video, only call the API when the scene changes (cosine similarity) |
 | **Text Compression** | Long prompts, conversations, RAG docs compressed locally |
 | **Speed Optimized** | Connection pooling, model preloading, parallel processing |
 | **Multi-Provider** | OpenAI, Anthropic, Google, Groq, DeepSeek, Together, Azure, AWS Bedrock, Ollama, or any OpenAI-compatible endpoint |
@@ -108,7 +119,7 @@ LatentGate:   Image -> Local Ollama (FREE) -> Cloud LLM (200 tokens) -> Answer
 
 LatentGate plugs into Claude as an MCP server. Its optimizer tools work **offline, with no
 Ollama and no API key** — Claude reads big logs, JSON dumps and docs through it and spends a
-fraction of the context. A 400-line error log goes from 14,400 to ~100 tokens.
+fraction of the context. A 400-line error log goes from 13,641 to 145 tokens.
 
 Requires [uv](https://docs.astral.sh/uv/) (`uvx` fetches LatentGate from PyPI on first run).
 The first run downloads dependencies, which can exceed Claude's 30-second MCP startup limit
@@ -633,13 +644,11 @@ DNS tricks don't get around it. In this mode:
 
 | Optimization | What It Does | Impact |
 |-------------|--------------|--------|
-| Connection Pooling | Reuses HTTP connections via `requests.Session` | ~30-50% faster per call |
-| Model Preloading | Warms up Ollama models on init (`keep_alive`) | Eliminates 5-15s cold start |
-| Shorter Prompts | Optimized extraction prompts produce fewer output tokens | ~20% faster generation |
-| 3-Tier JSON Parsing | Fast parse, extract from text, LLM fallback | Avoids slow LLM call 90% of time |
-| Parallel Processing | Image and text processed simultaneously via ThreadPool | ~40% faster combined queries |
+| Connection Pooling | Reuses HTTP connections via `requests.Session` | No new connection per call |
+| Model Preloading | Warms up Ollama models on init (`keep_alive`) | First query skips the model load |
+| Parallel Processing | Image and text processed simultaneously via ThreadPool | The two no longer wait for each other |
 | Content-Hash Caching | Disk cache for repeated images | Instant on cache hit |
-| Selective Decoding | Cosine similarity skips redundant API calls | ~2.85x fewer calls |
+| Selective Decoding | Cosine similarity skips redundant API calls | Fewer calls on static scenes |
 
 ---
 
@@ -665,11 +674,11 @@ Reproduce with `latent-gate --optimizer-benchmark` (no Ollama or API key needed)
 |-------|:------:|:----------:|:--------------------:|:------------:|
 | Pretty-printed API JSON | 1,407 | −33%, facts 100% | −33%, facts 100% | −33%, facts 100% |
 | 60 repeated log lines + trace | 2,235 | 0% | **−92%** (ranges kept) | −92% |
-| Prompt pasted 3× | 121 | −61%, facts 100% | −61%, facts 100% | −61%, facts 100% |
-| Verbose spec with 6 requirements | 127 | 0% | −20%, facts 100% | −51%, facts 90% |
-| Code review request | 57 | 0% | −11%, facts 100% | −23%, facts 100% |
-| 5 RAG chunks + question | 190 | 0% | −58% (2 relevant docs kept) | −58% |
-| **Total** | **4,137** | **−13%, facts 100%** | **−66%** | **−67%** |
+| Prompt pasted 3× | 121 | −61%, facts 100% | −61%, facts 100% | −65%, facts 100% |
+| Verbose spec with 6 requirements | 127 | 0% | −24%, facts 100% | −28%, facts 100% |
+| Code review request | 57 | 0% | −11%, facts 100% | −11%, facts 100% |
+| 5 RAG chunks + question | 190 | 0% | −58% (2 relevant docs kept) | −60% |
+| **Total** | **4,137** | **−13%, facts 100%** | **−66%** | **−66%** |
 
 Logs lose individual ids/timestamps when folded (the fold keeps first, last, rare values, counts and ranges),
 and RAG drops facts from documents irrelevant to the question — both by design.
@@ -730,8 +739,8 @@ The last row is the cost: most individual IDs become a range or a count. Lines c
 
 ### Video
 
-Selective decoding skips remote calls for frames similar to the previous one (~2.85x fewer calls
-on typical footage).
+Selective decoding skips remote calls for frames similar to the previous one. How many it
+skips depends on how static the footage is.
 
 ### At Scale (10,000 image queries with gpt-4o-mini, estimated)
 
@@ -815,14 +824,14 @@ latent-gate/
 ├── .github/workflows/        # CI + publish workflows
 ├── Dockerfile
 ├── docker-compose.yml
-├── pyproject.toml
-└── requirements.txt
+└── pyproject.toml
 ```
 
 ---
 
 ## Community
 
+- [**LatentGate on Glama**](https://glama.ai/mcp/servers/KathanModh259/latent-gate) — Browse the tools, check the quality score, and test the server online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing
 - [**GitHub Discussions**](https://github.com/KathanModh259/latent-gate/discussions) — Feature requests, Q&A, showcases
 
 ---
@@ -867,7 +876,7 @@ pytest tests/ -v
   title   = {LatentGate: Local-First Semantic Compression Pipeline},
   year    = {2026},
   url     = {https://github.com/KathanModh259/latent-gate},
-  version = {1.3.0}
+  version = {2.0.0}
 }
 ```
 

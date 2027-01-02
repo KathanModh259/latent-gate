@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "latent-gate"
 dynamic = ["version"]
-description = "Local-first vision-language pipeline inspired by VL-JEPA. Compress images, text, conversations, and RAG documents locally via Ollama before sending to any LLM API. Deterministic, fact-preserving token optimizer plus MCP server, FastAPI server and video processing."
+description = "MCP server and Python library that shrinks logs, JSON, docs and web pages before your AI reads them. Offline, deterministic, no API key. Works with Claude Code, Claude Desktop, Cursor and VS Code."
 readme = {file = "README.md", content-type = "text/markdown"}
 license = {text = "Proprietary"}
 requires-python = ">=3.10"
@@ -13,27 +13,31 @@ authors = [
     {name = "Kathan Modh"}
 ]
 keywords = [
-    "vlm",
-    "vision-language",
-    "ollama",
-    "token-optimization",
-    "vl-jepa",
-    "local-llm",
-    "cost-reduction",
-    "selective-decoding",
     "mcp",
+    "mcp-server",
     "model-context-protocol",
+    "claude",
     "claude-code",
     "cursor",
     "cline",
+    "llm",
+    "tokens",
+    "token-optimization",
+    "context-window",
     "prompt-compression",
+    "logs",
+    "json",
     "rag",
+    "ollama",
+    "local-llm",
+    "cost-reduction",
     "ai-tools",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -106,7 +110,8 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/KathanModh259/latent-gate"
+Homepage = "https://kathanmodh259.github.io/latent-gate/"
+Documentation = "https://github.com/KathanModh259/latent-gate#readme"
 Repository = "https://github.com/KathanModh259/latent-gate"
 Issues = "https://github.com/KathanModh259/latent-gate/issues"
 Changelog = "https://github.com/KathanModh259/latent-gate/blob/master/CHANGELOG.md"

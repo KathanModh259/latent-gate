@@ -1,12 +1,14 @@
 import React, { useState, useCallback } from 'react';
 import { Terminal, Zap, ChevronRight, Activity, ArrowRight, Code, Loader2, Check, Copy, AlertTriangle, Cloud } from 'lucide-react';
-import { loadOptimizer, optimize, PACKAGE_VERSION } from './utils/optimizer';
+import { loadOptimizer, optimize } from './utils/optimizer';
 
 const MAX_INPUT_CHARS = parseInt(import.meta.env.VITE_MAX_INPUT_CHARS || '200000', 10);
 const HOSTED_URL = 'https://mcprush.com/kathanmodh259/latentgate-mcp';
 const GITHUB_URL = 'https://github.com/KathanModh259/latent-gate';
 const AGENSI_URL = 'https://www.agensi.io/skills/latentgate-context-saver';
 const CLAUDE_CODE_CMD = 'claude mcp add --scope user latent-gate -- uvx --from "latent-gate[mcp,tokens]" latent-gate-mcp';
+const CURSOR_URL = 'https://cursor.com/en/install-mcp?name=latent-gate&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJsYXRlbnQtZ2F0ZVttY3AsdG9rZW5zXSIsImxhdGVudC1nYXRlLW1jcCJdfQ%3D%3D';
+const VSCODE_URL = 'https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522latent-gate%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522--from%2522%252C%2522latent-gate%255Bmcp%252Ctokens%255D%2522%252C%2522latent-gate-mcp%2522%255D%257D';
 
 const LEVELS = {
   lossless: 'Only whitespace, JSON formatting and exact duplicates change. Every line survives.',
@@ -136,6 +138,7 @@ function App() {
           LatentGate<span className="cursor-blink">_</span>
         </div>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+          <a href="#video" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Watch</a>
           <a href="#try" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Try it</a>
           <a href="#install" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Install</a>
           <a href="#pricing" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Pricing</a>
@@ -156,11 +159,17 @@ function App() {
         </div>
       </header>
 
+      <section id="video" className="container" style={{ padding: '0 0 3rem 0' }}>
+        <video controls preload="none" playsInline width="1280" height="720" poster={`${import.meta.env.BASE_URL}video-poster.jpg`}
+          src={`${import.meta.env.BASE_URL}latentgate-in-50s.mp4`} aria-label="LatentGate explained in 50 seconds, with narration and on-screen text"
+          style={{ display: 'block', width: '100%', maxWidth: '860px', height: 'auto', margin: '0 auto', border: '3px solid var(--primary-neon)' }} />
+      </section>
+
       <section id="try" className="container" style={{ padding: '3rem 0' }} onMouseEnter={warmUp}>
         <div className="text-center mb-8">
           <h2 className="pixel-font" style={{ fontSize: '1.6rem', color: 'var(--secondary-neon)' }}>&gt; TRY_IT</h2>
           <p style={{ color: '#64748b', marginTop: '1rem' }}>
-            The real optimizer (latent-gate {PACKAGE_VERSION}) runs in your browser. Nothing you paste leaves your machine.
+            The real optimizer, the latest latent-gate from PyPI, runs in your browser. Nothing you paste leaves your machine.
           </p>
         </div>
 
@@ -262,6 +271,10 @@ function App() {
           <div className="pixel-border">
             <h3 className="pixel-font mb-4" style={{ fontSize: '0.9rem' }}><Terminal size={16} /> Claude Code, Cursor, Zed… (free)</h3>
             <CopyLine text={CLAUDE_CODE_CMD} />
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+              <a href={CURSOR_URL} target="_blank" rel="noreferrer" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '11px' }}>Add to Cursor</a>
+              <a href={VSCODE_URL} target="_blank" rel="noreferrer" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '11px' }}>Add to VS Code</a>
+            </div>
             <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.75rem' }}>Runs on your machine. Needs <a href="https://docs.astral.sh/uv/" target="_blank" rel="noreferrer">uv</a>.</p>
             <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.5rem' }}>Using another agent? Get the official skill on <a href={AGENSI_URL} target="_blank" rel="noreferrer">Agensi</a>: it sets LatentGate up and tells your agent when to use it.</p>
           </div>

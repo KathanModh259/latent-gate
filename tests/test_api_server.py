@@ -25,6 +25,20 @@ def test_health_check(test_client):
 
 
 @patch("latent_gate.api_server.LatentGatePipeline")
+def test_oversized_batches_are_rejected(mock_pipeline_class, test_client):
+    big = "x" * 300_000
+    with TestClient(test_client) as client:
+        docs = client.post("/query/documents", json={"documents": [big, big], "question": "q"})
+        chat = client.post(
+            "/query/conversation",
+            json={"messages": [{"role": "user", "content": big}] * 2, "new_question": "q"},
+        )
+    assert (docs.status_code, chat.status_code) == (400, 400)
+    mock_pipeline_class.return_value.query_documents.assert_not_called()
+    mock_pipeline_class.return_value.query_conversation.assert_not_called()
+
+
+@patch("latent_gate.api_server.LatentGatePipeline")
 def test_compress_text_endpoint(mock_pipeline_class, test_client):
     mock_pipeline = mock_pipeline_class.return_value
     mock_pipeline.query_text.return_value = {

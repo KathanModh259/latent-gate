@@ -34,7 +34,7 @@ LATENTGATE_FUNCTIONS = [
             "description": (
                 "Compress an image to a compact ~150 token semantic payload "
                 "instead of ~1200 tokens. Use BEFORE analyzing any image to "
-                "save 80%+ on token costs. Returns structured scene data."
+                "save tokens. Returns structured scene data."
             ),
             "parameters": {
                 "type": "object",
