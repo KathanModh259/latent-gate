@@ -10,7 +10,7 @@ import sys
 import json
 import os
 
-from latent_gate import LatentGatePipeline, PipelineConfig
+from latent_gate import LatentGatePipeline, get_config
 
 
 def main():
@@ -32,16 +32,12 @@ def main():
         else:
             documents.append(path)  # treat as raw text
 
-    config = PipelineConfig(
-        predictor_model="llama3:8b",
-        remote_provider="ollama",
-        remote_model="llama3:8b",
-        log_level="ERROR",
-    )
+    config = get_config()  # models come from LATENTGATE_* variables
+    config.log_level = "ERROR"
 
     try:
         pipeline = LatentGatePipeline(config, preload=False)
-        result = pipeline.query_documents(documents, question)
+        result = pipeline.query_documents(documents, question, compress_only=True)
 
         output = {
             "status": "success",
@@ -52,7 +48,6 @@ def main():
             "tokens_saved": result.get("tokens_saved", 0),
             "documents_processed": len(documents),
             "extracted_facts": result["payload"],
-            "preview_answer": result["answer"][:300],
         }
 
         print(json.dumps(output, indent=2))

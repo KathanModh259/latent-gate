@@ -4,12 +4,10 @@ Shared security utilities for API, MCP, and CLI entry points.
 
 from __future__ import annotations
 
-import ipaddress
 import os
 import secrets
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlparse
 
 from latent_gate.config import PipelineConfig
 
@@ -137,47 +135,6 @@ def validate_conversation_length(messages: list[dict]) -> None:
         raise ValueError(
             f"Conversation content exceeds maximum length of {MAX_TEXT_BODY_CHARS:,} characters"
         )
-
-
-def is_private_or_reserved_host(host: str) -> bool:
-    """Return True if host resolves to private, loopback, or link-local space."""
-    if not host:
-        return True
-    host = host.strip("[]").lower()
-    if host in ("localhost", "localhost.localdomain"):
-        return True
-    try:
-        addr = ipaddress.ip_address(host)
-        return (
-            addr.is_private
-            or addr.is_loopback
-            or addr.is_link_local
-            or addr.is_reserved
-            or addr.is_multicast
-        )
-    except ValueError:
-        return False
-
-
-def validate_remote_base_url(url: str) -> Optional[str]:
-    """
-    Validate remote_base_url for SSRF safety.
-
-    Returns a warning string if unsafe, else None.
-    Ollama URLs are intentionally not checked here (local by design).
-    """
-    if not url:
-        return None
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        return f"remote_base_url must use http or https, got: {parsed.scheme or '(none)'}"
-    host = parsed.hostname or ""
-    if is_private_or_reserved_host(host):
-        return (
-            f"remote_base_url points to a private/reserved host ({host}). "
-            "Only use this if you trust the endpoint."
-        )
-    return None
 
 
 def get_client_ip(request) -> str:

@@ -5,7 +5,6 @@ Tests cover:
   - Image path access validation
   - Request redaction functions
   - Error sanitization
-  - SSRF validation (remote_base_url)
   - Client IP resolution
   - Text length validation
 """
@@ -26,8 +25,6 @@ from latent_gate.security import (
     validate_text_length,
     validate_documents_length,
     validate_conversation_length,
-    is_private_or_reserved_host,
-    validate_remote_base_url,
     get_client_ip,
 )
 
@@ -313,91 +310,6 @@ class TestTextValidation:
         with patch("latent_gate.security.MAX_TEXT_BODY_CHARS", 10):
             with pytest.raises(ValueError, match="custom_field"):
                 validate_text_length("A" * 50, field_name="custom_field")
-
-
-# ============================================================================
-# SSRF Validation
-# ============================================================================
-
-
-class TestSSRFValidation:
-    """Tests for SSRF protection on remote_base_url."""
-
-    def test_empty_url_returns_none(self):
-        """Empty URL should be valid (no warning)."""
-        assert validate_remote_base_url("") is None
-
-    def test_valid_public_url(self):
-        """Valid public URLs should not raise warnings."""
-        assert validate_remote_base_url("https://api.openai.com/v1") is None
-
-    def test_localhost_warning(self):
-        """Localhost URLs should trigger a warning."""
-        warning = validate_remote_base_url("http://localhost:8080")
-        assert warning is not None
-        assert "private" in warning.lower()
-
-    def test_private_ip_warning(self):
-        """Private IP addresses should trigger a warning."""
-        warning = validate_remote_base_url("http://192.168.1.1:8000")
-        assert warning is not None
-        assert "private" in warning.lower()
-
-    def test_loopback_warning(self):
-        """Loopback addresses should trigger a warning."""
-        warning = validate_remote_base_url("http://127.0.0.1:11434")
-        assert warning is not None
-
-    def test_invalid_scheme(self):
-        """Invalid schemes should trigger a warning."""
-        warning = validate_remote_base_url("ftp://example.com")
-        assert warning is not None
-        assert "http or https" in warning
-
-    def test_link_local_warning(self):
-        """Link-local addresses should trigger a warning."""
-        warning = validate_remote_base_url("http://169.254.1.1")
-        assert warning is not None
-
-
-# ============================================================================
-# Private Host Detection
-# ============================================================================
-
-
-class TestPrivateHostDetection:
-    """Tests for private/reserved host detection."""
-
-    def test_empty_host(self):
-        assert is_private_or_reserved_host("") is True
-
-    def test_localhost(self):
-        assert is_private_or_reserved_host("localhost") is True
-        assert is_private_or_reserved_host("localhost.localdomain") is True
-
-    def test_private_ipv4(self):
-        assert is_private_or_reserved_host("10.0.0.1") is True
-        assert is_private_or_reserved_host("172.16.0.1") is True
-        assert is_private_or_reserved_host("192.168.1.1") is True
-
-    def test_loopback(self):
-        assert is_private_or_reserved_host("127.0.0.1") is True
-
-    def test_public_ip(self):
-        assert is_private_or_reserved_host("8.8.8.8") is False
-        assert is_private_or_reserved_host("104.16.0.1") is False
-
-    def test_ipv6_loopback(self):
-        assert is_private_or_reserved_host("::1") is True
-
-    def test_ipv6_unique_local(self):
-        assert is_private_or_reserved_host("fc00::1") is True
-
-    def test_bracketed_ipv6(self):
-        assert is_private_or_reserved_host("[::1]") is True
-        # 2001:db8::/32 is the documentation prefix (RFC 3849)
-        # Marked as "Reserved by protocol" by IANA, so ipaddress marks is_reserved=True
-        assert is_private_or_reserved_host("[2001:db8::1]") is True
 
 
 # ============================================================================

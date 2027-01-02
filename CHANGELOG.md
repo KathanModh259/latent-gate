@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/v1/chat/completions` dropped the assistant's earlier messages and ignored `stream`,
+  `temperature` and `max_tokens`. It now sends the whole conversation, streams, honours those
+  options (`max_tokens` up to the server's limit) and accepts text content given as a list
+- `/v1/chat/completions` no longer puts a LatentGate banner in front of every answer, and a
+  failed provider is now a 502 instead of a 200 that returned your own prompt as the answer
+- Streaming any response to a JSON request froze the API server
+- Streaming from Google and AWS Bedrock returned nothing
+- Ollama silently cut prompts longer than 2,048 tokens. The context now grows with the prompt
+- A stream that broke halfway was followed by a second full answer from the fallback model
+- The MCP `get_stats` tool always reported zero savings for the offline tools. It now counts
+  them, and no longer needs Ollama
+- `/stats` overstated the compression ratio after `/compress/batch`
+- `/compress/batch` and `/v1/chat/completions` now have a total size limit
+- VS Code: "Configure MCP Server" wrote to a setting that does not exist. It now opens VS
+  Code's own MCP install prompt
+- `scripts/quickstart.sh` stopped whatever program was using its port. It now asks for
+  another port, and pulls models when Ollama runs outside Docker
+
+### Added
+
+- `LATENTGATE_REMOTE_TEMPERATURE` (`remote_temperature`, default 0.3)
+
+### Changed
+
+- The generic agent skill and the Cursor and Continue configs describe the current tools
+- GitHub Actions updated to their Node 24 versions
+
+### Removed
+
+- `security.validate_remote_base_url` and `is_private_or_reserved_host`: nothing called them, so
+  they gave no protection
+
 ## [2.0.0] - 2027-01-02
 
 ### Removed (breaking)

@@ -257,7 +257,7 @@ class OpenAICompatibleDecoder(RemoteDecoder):
             "model": self.model,
             "messages": _build_messages("", ""),
             "max_tokens": self.config.max_output_tokens,
-            "temperature": 0.3,
+            "temperature": self.config.remote_temperature,
         }
         if stream:
             p["stream"] = True
@@ -340,7 +340,7 @@ class AzureOpenAIDecoder(RemoteDecoder):
         payload = {
             "messages": _build_messages(compact_input, user_query),
             "max_tokens": self.config.max_output_tokens,
-            "temperature": 0.3,
+            "temperature": self.config.remote_temperature,
         }
         logger.info(f"Azure OpenAI request to {self.deployment}")
         data = self.client.remote_post(self._url(), self._headers(), payload)
@@ -350,7 +350,7 @@ class AzureOpenAIDecoder(RemoteDecoder):
         payload = {
             "messages": _build_messages(compact_input, user_query),
             "max_tokens": self.config.max_output_tokens,
-            "temperature": 0.3,
+            "temperature": self.config.remote_temperature,
             "stream": True,
         }
         logger.info(f"Azure OpenAI streaming request to {self.deployment}")
@@ -465,7 +465,7 @@ class GoogleDecoder(RemoteDecoder):
                 }
             ],
             "generationConfig": {
-                "temperature": 0.3,
+                "temperature": self.config.remote_temperature,
                 "maxOutputTokens": self.config.max_output_tokens,
             },
         }
@@ -480,7 +480,7 @@ class GoogleDecoder(RemoteDecoder):
         return _extract_content_from_google(data)
 
     def decode_stream(self, compact_input: str, user_query: str) -> Iterator[str]:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:streamGenerateContent"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:streamGenerateContent?alt=sse"
         headers = {"x-goog-api-key": self.api_key}
         logger.info(f"Google streaming request to {self.model}")
         try:
@@ -490,7 +490,7 @@ class GoogleDecoder(RemoteDecoder):
             for line in response.iter_lines():
                 if line:
                     try:
-                        data = json.loads(line.decode("utf-8"))
+                        data = json.loads(line.decode("utf-8").removeprefix("data: "))
                         if data.get("candidates"):
                             for part in data["candidates"][0].get("content", {}).get("parts", []):
                                 if part.get("text"):
@@ -532,15 +532,20 @@ class OllamaRemoteDecoder(RemoteDecoder):
 
     def decode_stream(self, compact_input: str, user_query: str) -> Iterator[str]:
         logger.info(f"Ollama streaming request to {self.config.remote_model}")
+        prompt = f"{SYSTEM_PROMPT}\n\n{_user_content(compact_input, user_query)}\n\nAnswer:"
         try:
             response = self.client.post_stream(
                 f"{self.config.ollama_base_url}/api/generate",
                 {},
                 {
                     "model": self.config.remote_model,
-                    "prompt": f"{SYSTEM_PROMPT}\n\n{_user_content(compact_input, user_query)}\n\nAnswer:",
+                    "prompt": prompt,
                     "stream": True,
-                    "options": {"temperature": 0.3, "num_predict": self.config.max_output_tokens},
+                    "options": {
+                        "temperature": self.config.remote_temperature,
+                        "num_predict": self.config.max_output_tokens,
+                        "num_ctx": FastClient.context_size(prompt, self.config.max_output_tokens),
+                    },
                 },
             )
             for line in response.iter_lines():
@@ -650,7 +655,7 @@ class BedrockDecoder(RemoteDecoder):
                 accept="application/json",
             )
             for event in response["body"]:
-                chunk = json.loads(event["bytes"])
+                chunk = json.loads(event["chunk"]["bytes"])
                 if chunk.get("type") == "content_block_delta":
                     if chunk.get("delta", {}).get("text"):
                         yield chunk["delta"]["text"]

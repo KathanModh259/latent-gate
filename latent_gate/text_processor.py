@@ -220,10 +220,6 @@ Now shorten this prompt (output ONLY the shorter version, no explanation):
 
 {user_text}"""
 
-    COMPRESS_ONLY_SHORT = """Condense this prompt to its essential requirements:
-
-{user_text}"""
-
     def __init__(self, config: PipelineConfig, client=None):
         self.config = config
         self.client = client
@@ -404,23 +400,6 @@ Now shorten this prompt (output ONLY the shorter version, no explanation):
             compression_ratio=result.compression_ratio,
             processor_model=f"optimizer/{result.level}",
         )
-
-    def _fallback_compress(
-        self, text: str, mode: str = "compress", question: str = ""
-    ) -> TextPayload:
-        """
-        Deterministic compression (used when Ollama is unavailable, or with
-        compression_strategy="deterministic"). Sends the user's own wording,
-        optimized — never an invented summary.
-        """
-        result = self._optimizer().optimize(
-            text, question=question, max_tokens=self.config.target_token_budget
-        )
-        return self._payload_from_optimization(result)
-
-    def _fallback_rewrite_prompt(self, text: str) -> str:
-        """Deterministic prompt shortening (see latent_gate.optimizer)."""
-        return self._optimizer().optimize(text, max_tokens=self.config.target_token_budget).text
 
     def compress(
         self,

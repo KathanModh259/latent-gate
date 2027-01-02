@@ -168,7 +168,7 @@ Then just ask: *"Read `logs/app.log` with latent-gate and tell me why orders fai
 | `count_tokens` | no | Count tokens (tiktoken `o200k_base`) |
 | `compress_image` | yes | Describe an image locally as a ~150-token scene payload |
 | `compress_text` / `compress_conversation` / `compress_documents` | yes | Optimizer + fact-checked local-LLM compression |
-| `get_stats` | yes | Session statistics |
+| `get_stats` | no | Tokens saved this session |
 
 ---
 
@@ -496,6 +496,7 @@ with LatentGatePipeline(config) as pipeline:
 | `LATENTGATE_COMPRESSION_STRATEGY` | `auto` (optimizer + fact-checked local LLM) or `deterministic` | `auto` |
 | `LATENTGATE_TARGET_TOKEN_BUDGET` | Max tokens for a compressed prompt (0 = no budget) | `0` |
 | `LATENTGATE_MAX_OUTPUT_TOKENS` | Max tokens the cloud model may generate per answer | `4096` |
+| `LATENTGATE_REMOTE_TEMPERATURE` | Sampling temperature for answers (not sent to Anthropic) | `0.3` |
 | `LATENTGATE_PRELOAD` | Warm Ollama models in the background at API startup | `true` |
 | `LATENTGATE_MAX_CONCURRENT_REQUESTS` | Max concurrent pipeline calls in the API server | `3` |
 | `LATENTGATE_CORS_ORIGINS` | Comma-separated allowed CORS origins | `http://localhost:5173` |
@@ -818,8 +819,8 @@ latent-gate/
 │   ├── langchain/            # LangChain integration wrapper
 │   ├── llamaindex/           # LlamaIndex retriever integration
 │   └── openai_functions/     # OpenAI/Anthropic function schemas
-├── tests/                    # 240+ tests (unit + integration)
-├── website/                  # React-based analytics dashboard & landing page
+├── tests/                    # Unit + integration tests
+├── website/                  # Landing page with an in-browser demo (React)
 ├── deployments/              # Prometheus + Grafana monitoring config
 ├── .github/workflows/        # CI + publish workflows
 ├── Dockerfile
@@ -861,7 +862,6 @@ pytest tests/ -v
 ### Priority Areas
 
 - Additional vision model support (Florence-2, InternVL, Qwen-VL)
-- WebSocket support for real-time streaming
 - Advanced cost analytics and optimization suggestions
 - Test coverage improvements
 - Documentation and examples

@@ -16,6 +16,8 @@ Compress images, text, conversations, and documents locally via Ollama before se
 
 - [Ollama](https://ollama.com) running locally
 - At least one model pulled (e.g., `ollama pull phi3:mini`)
+- The Python package: `pip install latent-gate` (set `latentGate.pythonPath` if it lives in a virtual environment)
+- [uv](https://docs.astral.sh/uv/) for `Configure MCP Server`
 
 ## Extension Settings
 

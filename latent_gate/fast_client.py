@@ -17,6 +17,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from latent_gate.config import PipelineConfig
+from latent_gate.optimizer import count_tokens
 
 logger = logging.getLogger("latent_gate.client")
 
@@ -158,6 +159,20 @@ class FastClient:
     # Ollama Calls (Local)
     # ----------------------------------------------------------------
 
+    @staticmethod
+    def context_size(prompt: str, max_tokens: int, images: int = 0) -> int:
+        """
+        Smallest Ollama context that holds the prompt plus room to answer.
+
+        Ollama silently drops the start of a prompt that doesn't fit. Sizes double from
+        2048, so the model is rarely reloaded and short prompts stay fast.
+        """
+        need = count_tokens(prompt) + images * 1024 + min(max_tokens, 1024)
+        size = 2048
+        while size < need and size < 32768:
+            size *= 2
+        return size
+
     def ollama_generate(
         self,
         model: str,
@@ -178,7 +193,7 @@ class FastClient:
             "options": {
                 "temperature": self.config.temperature,
                 "num_predict": max_tokens,
-                "num_ctx": 2048,  # Smaller context = faster
+                "num_ctx": self.context_size(prompt, max_tokens, len(images or [])),
             },
         }
         if images:

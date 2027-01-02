@@ -12,7 +12,7 @@ Output:
 import sys
 import json
 
-from latent_gate import LatentGatePipeline, PipelineConfig
+from latent_gate import LatentGatePipeline, get_config
 
 
 def main():
@@ -23,18 +23,12 @@ def main():
     image_path = sys.argv[1]
     question = sys.argv[2] if len(sys.argv) > 2 else "Describe this image"
 
-    config = PipelineConfig(
-        vision_model="llava:7b",
-        predictor_model="llama3:8b",
-        remote_provider="ollama",
-        remote_model="llama3:8b",
-        enable_caching=True,
-        log_level="ERROR",  # Silent
-    )
+    config = get_config()  # models come from LATENTGATE_* variables
+    config.log_level = "ERROR"
 
     try:
         pipeline = LatentGatePipeline(config, preload=False)
-        result = pipeline.query(image_path, question)
+        result = pipeline.query(image_path, question, compress_only=True)
 
         output = {
             "status": "success",
@@ -43,7 +37,6 @@ def main():
             "tokens_saved": 1200 - result["tokens_estimated"],
             "savings_percent": round((1 - result["tokens_estimated"] / 1200) * 100, 1),
             "extracted_data": result["payload"],
-            "preview_answer": result["answer"][:200],
             "timing_ms": result.get("timing", {}).get("total_ms", 0),
         }
 

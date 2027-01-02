@@ -116,7 +116,7 @@ def test_selective_decoding_redecodes_for_new_question(pipeline, tmp_path):
     decoder.decode.side_effect = [("red", None), ("three", None)]
     with (
         patch.object(pipeline.local_processor, "process", return_value=payload),
-        patch.object(pipeline, "_get_decoder", return_value=decoder),
+        patch.object(pipeline, "get_decoder", return_value=decoder),
         patch.object(pipeline.selective_decoder, "should_decode", return_value=False),
     ):
         pipeline._selective_last_question = None

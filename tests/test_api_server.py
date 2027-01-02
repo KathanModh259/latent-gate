@@ -33,7 +33,11 @@ def test_oversized_batches_are_rejected(mock_pipeline_class, test_client):
             "/query/conversation",
             json={"messages": [{"role": "user", "content": big}] * 2, "new_question": "q"},
         )
-    assert (docs.status_code, chat.status_code) == (400, 400)
+        batch = client.post("/compress/batch", json={"texts": [big, big]})
+        openai = client.post(
+            "/v1/chat/completions", json={"messages": [{"role": "user", "content": big}] * 2}
+        )
+    assert [r.status_code for r in (docs, chat, batch, openai)] == [400] * 4
     mock_pipeline_class.return_value.query_documents.assert_not_called()
     mock_pipeline_class.return_value.query_conversation.assert_not_called()
 
@@ -121,8 +125,10 @@ def test_openai_endpoint_forwards_system_prompt(mock_pipeline_class, test_client
         "compressed_prompt": "short",
         "original_tokens": 10,
         "compressed_tokens": 2,
+        "tokens_saved": 8,
     }
-    mock_pipeline.remote_decoder.decode.return_value = ("hi", {"completion_tokens": 1})
+    decoder = mock_pipeline.get_decoder.return_value
+    decoder.decode.return_value = ("hi", {"completion_tokens": 1})
 
     with TestClient(test_client) as client:
         res = client.post(
@@ -135,7 +141,7 @@ def test_openai_endpoint_forwards_system_prompt(mock_pipeline_class, test_client
             },
         )
     assert res.status_code == 200
-    decoder_input = mock_pipeline.remote_decoder.decode.call_args.args[0]
+    decoder_input = decoder.decode.call_args.args[0]
     assert "Answer in French." in decoder_input
 
 
