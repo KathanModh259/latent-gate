@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-02
+
+### Removed (breaking)
+
+- `latent_gate.plugin_system`, `latent_gate.multilang` (and the `multilang` extra) and
+  `latent_gate.logging_config`, with the names `latent_gate` exported from them. Nothing in
+  LatentGate used them. Use Python's `logging.basicConfig` for logging setup
+- `LATENTGATE_LOG_JSON` and `LATENTGATE_LOG_FILE` from the docs and Docker files: they had no effect
+- `async_query`, `async_query_text`, `async_query_batch` (use `AsyncLatentGatePipeline`),
+  `get_tracker` (use `CostTracker`), `get_metrics_app` (use `setup_metrics`) and
+  `generate_default_config` (use `save_config(PipelineConfig(), path)`)
+- The Helm chart, a duplicate Grafana dashboard, a duplicate copy of the agent skill, and the
+  Vercel deploy workflow
+
 ### Fixed
 
 - **`aggressive` dropped the point and kept the courtesy**: on an everyday email it deleted the
@@ -36,12 +50,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `read_file_optimized` returns source/config files unchanged unless `aggressive` or
   `max_tokens` is used
 - Filler removal no longer touches log lines (it closed up `error : failed`)
+- `docker-compose.yml` was invalid: Prometheus and Grafana sat under `volumes:`
+- `/query/conversation` and `/query/documents` now enforce the documented total size limit
+- README and integration claims that were never measured (speed percentages, "2.85x fewer calls",
+  "~80%") are gone
 - Empty TSV cells, repeated code paragraphs and Unicode joiners (emoji, Persian, Indic) are kept
 
 ### Added
 
 - `scripts/public_benchmark.py`: reproducible tests on Loghub, HotpotQA and MeetingBank-QA, with
   results in the README
+- 50-second explainer video (website and README)
 - One-click install links for Cursor and VS Code (README and website)
 
 ### Changed

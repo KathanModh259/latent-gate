@@ -1,6 +1,6 @@
 # LatentGate — Local-First AI Compression for VS Code
 
-Compress images, text, conversations, and documents locally via Ollama before sending to cloud LLMs. Save ~80% on token costs.
+Compress images, text, conversations, and documents locally via Ollama before sending to cloud LLMs. Savings depend on the content: repetitive logs shrink the most, ordinary prose the least.
 
 ## Features
 

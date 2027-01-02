@@ -2,7 +2,7 @@
   "name": "latent-gate-vscode",
   "displayName": "LatentGate — Local-First AI Compression",
   "description": "Compress images, text, conversations, and documents locally via Ollama before sending to cloud LLMs, with measured, fact-preserving token savings.",
-  "version": "1.4.2",
+  "version": "2.0.0",
   "publisher": "KathanModh259",
   "license": "Proprietary",
   "repository": {
@@ -281,5 +281,8 @@
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^4.1.1",
     "typescript": "^5.3.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8"
   }
 }

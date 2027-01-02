@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { Terminal, Zap, ChevronRight, Activity, ArrowRight, Code, Loader2, Check, Copy, AlertTriangle, Cloud } from 'lucide-react';
-import { loadOptimizer, optimize, PACKAGE_VERSION } from './utils/optimizer';
+import { loadOptimizer, optimize } from './utils/optimizer';
 
 const MAX_INPUT_CHARS = parseInt(import.meta.env.VITE_MAX_INPUT_CHARS || '200000', 10);
 const HOSTED_URL = 'https://mcprush.com/kathanmodh259/latentgate-mcp';
@@ -138,6 +138,7 @@ function App() {
           LatentGate<span className="cursor-blink">_</span>
         </div>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+          <a href="#video" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Watch</a>
           <a href="#try" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Try it</a>
           <a href="#install" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Install</a>
           <a href="#pricing" className="pixel-btn pixel-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '12px' }}>Pricing</a>
@@ -158,11 +159,17 @@ function App() {
         </div>
       </header>
 
+      <section id="video" className="container" style={{ padding: '0 0 3rem 0' }}>
+        <video controls preload="none" playsInline width="1280" height="720" poster={`${import.meta.env.BASE_URL}video-poster.jpg`}
+          src={`${import.meta.env.BASE_URL}latentgate-in-50s.mp4`} aria-label="LatentGate explained in 50 seconds, with narration and on-screen text"
+          style={{ display: 'block', width: '100%', maxWidth: '860px', height: 'auto', margin: '0 auto', border: '3px solid var(--primary-neon)' }} />
+      </section>
+
       <section id="try" className="container" style={{ padding: '3rem 0' }} onMouseEnter={warmUp}>
         <div className="text-center mb-8">
           <h2 className="pixel-font" style={{ fontSize: '1.6rem', color: 'var(--secondary-neon)' }}>&gt; TRY_IT</h2>
           <p style={{ color: '#64748b', marginTop: '1rem' }}>
-            The real optimizer (latent-gate {PACKAGE_VERSION}) runs in your browser. Nothing you paste leaves your machine.
+            The real optimizer, the latest latent-gate from PyPI, runs in your browser. Nothing you paste leaves your machine.
           </p>
         </div>
 

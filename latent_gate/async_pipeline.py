@@ -11,13 +11,21 @@ Features:
 """
 
 import asyncio
-import logging
+import functools
 from typing import Optional, List
 
 from latent_gate.config import PipelineConfig
 from latent_gate.pipeline import LatentGatePipeline
 
-logger = logging.getLogger("latent_gate.async")
+
+def _threaded(name: str):
+    """Async version of a LatentGatePipeline method, run in a worker thread."""
+
+    @functools.wraps(getattr(LatentGatePipeline, name))
+    async def call(self, *args, **kwargs):
+        return await asyncio.to_thread(getattr(self.pipeline, name), *args, **kwargs)
+
+    return call
 
 
 class AsyncLatentGatePipeline:
@@ -67,151 +75,38 @@ class AsyncLatentGatePipeline:
             )
         return self._pipeline
 
-    # ================================================================
-    # Async Query Methods
-    # ================================================================
-
-    async def query(self, image_path: str, question: str) -> dict:
-        """
-        Process an image and answer a question about it (async).
-
-        Args:
-            image_path: Path to the image file.
-            question: Question about the image.
-
-        Returns:
-            Dictionary with answer and metadata.
-        """
-        return await asyncio.to_thread(self.pipeline.query, image_path, question)
-
-    async def query_text(self, text: str, question: str = "", mode: str = "auto") -> dict:
-        """
-        Compress text and query the remote LLM (async).
-
-        Args:
-            text: Text to compress and query.
-            question: Specific question about the text.
-            mode: Compression mode.
-
-        Returns:
-            Dictionary with answer and metadata.
-        """
-        return await asyncio.to_thread(self.pipeline.query_text, text, question, mode)
-
-    async def query_conversation(self, messages: list, new_question: str) -> dict:
-        """
-        Compress conversation history and ask a new question (async).
-
-        Args:
-            messages: Conversation messages [{role, content}].
-            new_question: New question to ask.
-
-        Returns:
-            Dictionary with answer and metadata.
-        """
-        return await asyncio.to_thread(self.pipeline.query_conversation, messages, new_question)
-
-    async def query_documents(self, documents: list, question: str) -> dict:
-        """
-        Compress RAG documents and answer a question (async).
-
-        Args:
-            documents: List of document strings.
-            question: Question about the documents.
-
-        Returns:
-            Dictionary with answer and metadata.
-        """
-        return await asyncio.to_thread(self.pipeline.query_documents, documents, question)
-
-    async def query_universal(self, text: str = "", image: str = "", question: str = "") -> dict:
-        """
-        Universal query - auto-detects input type (async).
-
-        Args:
-            text: Text input.
-            image: Image path.
-            question: Question.
-
-        Returns:
-            Dictionary with answer and metadata.
-        """
-        return await asyncio.to_thread(self.pipeline.query_universal, text, image, question)
-
-    async def query_batch(
-        self, image_paths: list, question: str, parallel: bool = False, max_workers: int = 3
-    ) -> list:
-        """
-        Process multiple images with selective decoding (async).
-
-        Args:
-            image_paths: List of image file paths.
-            question: Question to ask about each image.
-            parallel: If True, process images in parallel.
-            max_workers: Maximum parallel workers.
-
-        Returns:
-            List of result dictionaries.
-        """
-        return await asyncio.to_thread(
-            self.pipeline.query_batch, image_paths, question, parallel, max_workers
-        )
+    query = _threaded("query")
+    query_text = _threaded("query_text")
+    query_conversation = _threaded("query_conversation")
+    query_documents = _threaded("query_documents")
+    query_universal = _threaded("query_universal")
+    query_batch = _threaded("query_batch")
 
     # ================================================================
     # Concurrent Processing Methods
     # ================================================================
 
     async def query_many_images(
-        self,
-        image_paths: List[str],
-        question: str,
-        max_concurrent: int = 3,
+        self, image_paths: List[str], question: str, max_concurrent: int = 3
     ) -> List[dict]:
-        """
-        Process multiple images concurrently.
-
-        Args:
-            image_paths: List of image file paths.
-            question: Question to ask about each image.
-            max_concurrent: Maximum concurrent requests.
-
-        Returns:
-            List of result dictionaries.
-        """
-        semaphore = asyncio.Semaphore(max_concurrent)
-
-        async def _process_one(path: str) -> dict:
-            async with semaphore:
-                return await self.query(path, question)
-
-        tasks = [_process_one(path) for path in image_paths]
-        return await asyncio.gather(*tasks)
+        """Ask the same question about several images, at most `max_concurrent` at a time."""
+        return await self._query_many(self.query, image_paths, question, max_concurrent)
 
     async def query_many_texts(
-        self,
-        texts: List[str],
-        question: str = "",
-        max_concurrent: int = 3,
+        self, texts: List[str], question: str = "", max_concurrent: int = 3
     ) -> List[dict]:
-        """
-        Process multiple texts concurrently.
+        """Query several texts, at most `max_concurrent` at a time."""
+        return await self._query_many(self.query_text, texts, question, max_concurrent)
 
-        Args:
-            texts: List of text strings.
-            question: Question to ask about each text.
-            max_concurrent: Maximum concurrent requests.
-
-        Returns:
-            List of result dictionaries.
-        """
+    @staticmethod
+    async def _query_many(query, items: List[str], question: str, max_concurrent: int):
         semaphore = asyncio.Semaphore(max_concurrent)
 
-        async def _process_one(text: str) -> dict:
+        async def one(item: str) -> dict:
             async with semaphore:
-                return await self.query_text(text, question)
+                return await query(item, question)
 
-        tasks = [_process_one(text) for text in texts]
-        return await asyncio.gather(*tasks)
+        return await asyncio.gather(*(one(item) for item in items))
 
     # ================================================================
     # Utility Methods
@@ -225,68 +120,3 @@ class AsyncLatentGatePipeline:
     def stats(self) -> dict:
         """Get selective decoding statistics."""
         return self.pipeline.selective_decoder.stats
-
-
-# ============================================================================
-# Convenience Functions
-# ============================================================================
-
-
-async def async_query(
-    image_path: str,
-    question: str,
-    config: Optional[PipelineConfig] = None,
-) -> dict:
-    """
-    Convenience function for async image query.
-
-    Args:
-        image_path: Path to the image file.
-        question: Question about the image.
-        config: Optional pipeline configuration.
-
-    Returns:
-        Dictionary with answer and metadata.
-    """
-    async with AsyncLatentGatePipeline(config) as pipeline:
-        return await pipeline.query(image_path, question)
-
-
-async def async_query_text(
-    text: str,
-    question: str = "",
-    config: Optional[PipelineConfig] = None,
-) -> dict:
-    """
-    Convenience function for async text query.
-
-    Args:
-        text: Text to compress and query.
-        question: Specific question about the text.
-        config: Optional pipeline configuration.
-
-    Returns:
-        Dictionary with answer and metadata.
-    """
-    async with AsyncLatentGatePipeline(config) as pipeline:
-        return await pipeline.query_text(text, question)
-
-
-async def async_query_batch(
-    image_paths: List[str],
-    question: str,
-    config: Optional[PipelineConfig] = None,
-) -> List[dict]:
-    """
-    Convenience function for async batch processing.
-
-    Args:
-        image_paths: List of image file paths.
-        question: Question to ask about each image.
-        config: Optional pipeline configuration.
-
-    Returns:
-        List of result dictionaries.
-    """
-    async with AsyncLatentGatePipeline(config) as pipeline:
-        return await pipeline.query_batch(image_paths, question)

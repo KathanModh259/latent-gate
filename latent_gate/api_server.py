@@ -71,6 +71,8 @@ from latent_gate.security import (
     redact_query_result,
     sanitize_external_error,
     validate_image_path_access,
+    validate_conversation_length,
+    validate_documents_length,
     validate_text_length,
     verify_api_key,
 )
@@ -670,6 +672,7 @@ async def query_conversation(request: ConversationQueryRequest, http_request: Re
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
 
     try:
+        validate_conversation_length(request.messages)
         result = await _run_pipeline_call(
             pipeline.query_conversation,
             request.messages,
@@ -693,6 +696,7 @@ async def query_documents(request: DocumentsQueryRequest, http_request: Request)
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
 
     try:
+        validate_documents_length(request.documents)
         result = await _run_pipeline_call(
             pipeline.query_documents,
             request.documents,

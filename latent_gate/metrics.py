@@ -87,11 +87,6 @@ def setup_metrics():
     return None
 
 
-def get_metrics_app():
-    """Alias for setup_metrics() — returns the metrics ASGI app or None."""
-    return setup_metrics()
-
-
 # ============================================================================
 # Middleware helpers — called from the FastAPI endpoints
 # ============================================================================

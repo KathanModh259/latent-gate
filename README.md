@@ -8,14 +8,13 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.4.2-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-orange.svg)](CHANGELOG.md)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Ollama](https://img.shields.io/badge/Ollama-local%20LLM-black.svg)](https://ollama.com)
 [![MCP](https://img.shields.io/badge/MCP-supported-purple.svg)](https://modelcontextprotocol.io)
 [![Prometheus](https://img.shields.io/badge/Metrics-Prometheus-orange.svg)](deployments/monitoring/)
 [![Grafana](https://img.shields.io/badge/Dashboard-Grafana-blue.svg)](deployments/monitoring/)
 [![k6](https://img.shields.io/badge/Load%20Test-k6-7d64ff.svg)](scripts/loadtest.js)
-[![Vercel](https://img.shields.io/badge/Deploy-Vercel-black.svg)](.github/workflows/deploy-website.yml)
 [![CI](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/KathanModh259/latent-gate/actions/workflows/ci.yml)
 [![Downloads](https://img.shields.io/pypi/dm/latent-gate?logo=pypi)](https://pypi.org/project/latent-gate/)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/kathanmodh259/latent-gate)
@@ -31,6 +30,10 @@
 ---
 
 ## See it work
+
+[![Watch LatentGate fold a 400-line log into 5 lines (50-second video)](https://kathanmodh259.github.io/latent-gate/video-poster.jpg)](https://kathanmodh259.github.io/latent-gate/#video)
+
+**[Watch the 50-second explainer →](https://kathanmodh259.github.io/latent-gate/#video)**
 
 **[Try it in your browser →](https://kathanmodh259.github.io/latent-gate/)** The real optimizer runs on your
 machine via WebAssembly; nothing you paste is uploaded.
@@ -98,7 +101,7 @@ LatentGate:   Image -> Local Ollama (FREE) -> Cloud LLM (200 tokens) -> Answer
 | **Local-First** | Vision and text compression runs on Ollama (free, no API key needed) |
 | **Token Optimizer** | Deterministic, fact-preserving compression: 66% fewer tokens on built-in samples ([benchmark](#cost-benchmarks)), 77% on real logs ([public datasets](#public-benchmarks)) |
 | **MCP Server** | Works with Claude Desktop, Cursor, Cline, Continue, Zed |
-| **Selective Decoding** | For video, only call API when scene changes (~2.85x fewer calls) with cosine similarity |
+| **Selective Decoding** | For video, only call the API when the scene changes (cosine similarity) |
 | **Text Compression** | Long prompts, conversations, RAG docs compressed locally |
 | **Speed Optimized** | Connection pooling, model preloading, parallel processing |
 | **Multi-Provider** | OpenAI, Anthropic, Google, Groq, DeepSeek, Together, Azure, AWS Bedrock, Ollama, or any OpenAI-compatible endpoint |
@@ -108,10 +111,7 @@ LatentGate:   Image -> Local Ollama (FREE) -> Cloud LLM (200 tokens) -> Answer
 | **Async Support** | Non-blocking async methods for FastAPI, aiohttp, etc. |
 | **Streaming Responses** | Stream responses from remote LLMs |
 | **Config Persistence** | YAML/TOML config files with environment variable overrides |
-| **Structured Logging** | JSON-formatted logging with rotation and correlation IDs |
 | **Docker Support** | Dockerfile and docker-compose for easy deployment |
-| **Plugin System** | Custom processors for domain-specific compression |
-| **Multi-Language** | Support for 30+ languages with automatic detection |
 
 ---
 
@@ -489,8 +489,6 @@ with LatentGatePipeline(config) as pipeline:
 | `LATENTGATE_REMOTE_MODEL` | Override remote model | provider default (e.g. `gpt-4o-mini`, `claude-sonnet-5`) |
 | `LATENTGATE_VISION_MODEL` | Override vision model | `llava:7b` |
 | `LATENTGATE_LOG_LEVEL` | Log level | `INFO` |
-| `LATENTGATE_LOG_FILE` | Log file path | - |
-| `LATENTGATE_LOG_JSON` | JSON log format | `false` |
 | `LATENTGATE_TRACK_COSTS` | Enable cost analytics | `false` |
 | `LATENTGATE_COST_DB_PATH` | Path to SQLite DB | `.latentgate_costs.db` |
 | `LATENTGATE_API_KEY` | Require `Authorization: Bearer <key>` on the API (incl. `/compress`; WebSocket clients may pass `?api_key=`) | unset (open) |
@@ -646,13 +644,11 @@ DNS tricks don't get around it. In this mode:
 
 | Optimization | What It Does | Impact |
 |-------------|--------------|--------|
-| Connection Pooling | Reuses HTTP connections via `requests.Session` | ~30-50% faster per call |
-| Model Preloading | Warms up Ollama models on init (`keep_alive`) | Eliminates 5-15s cold start |
-| Shorter Prompts | Optimized extraction prompts produce fewer output tokens | ~20% faster generation |
-| 3-Tier JSON Parsing | Fast parse, extract from text, LLM fallback | Avoids slow LLM call 90% of time |
-| Parallel Processing | Image and text processed simultaneously via ThreadPool | ~40% faster combined queries |
+| Connection Pooling | Reuses HTTP connections via `requests.Session` | No new connection per call |
+| Model Preloading | Warms up Ollama models on init (`keep_alive`) | First query skips the model load |
+| Parallel Processing | Image and text processed simultaneously via ThreadPool | The two no longer wait for each other |
 | Content-Hash Caching | Disk cache for repeated images | Instant on cache hit |
-| Selective Decoding | Cosine similarity skips redundant API calls | ~2.85x fewer calls |
+| Selective Decoding | Cosine similarity skips redundant API calls | Fewer calls on static scenes |
 
 ---
 
@@ -678,11 +674,11 @@ Reproduce with `latent-gate --optimizer-benchmark` (no Ollama or API key needed)
 |-------|:------:|:----------:|:--------------------:|:------------:|
 | Pretty-printed API JSON | 1,407 | −33%, facts 100% | −33%, facts 100% | −33%, facts 100% |
 | 60 repeated log lines + trace | 2,235 | 0% | **−92%** (ranges kept) | −92% |
-| Prompt pasted 3× | 121 | −61%, facts 100% | −61%, facts 100% | −61%, facts 100% |
-| Verbose spec with 6 requirements | 127 | 0% | −20%, facts 100% | −51%, facts 90% |
-| Code review request | 57 | 0% | −11%, facts 100% | −23%, facts 100% |
-| 5 RAG chunks + question | 190 | 0% | −58% (2 relevant docs kept) | −58% |
-| **Total** | **4,137** | **−13%, facts 100%** | **−66%** | **−67%** |
+| Prompt pasted 3× | 121 | −61%, facts 100% | −61%, facts 100% | −65%, facts 100% |
+| Verbose spec with 6 requirements | 127 | 0% | −24%, facts 100% | −28%, facts 100% |
+| Code review request | 57 | 0% | −11%, facts 100% | −11%, facts 100% |
+| 5 RAG chunks + question | 190 | 0% | −58% (2 relevant docs kept) | −60% |
+| **Total** | **4,137** | **−13%, facts 100%** | **−66%** | **−66%** |
 
 Logs lose individual ids/timestamps when folded (the fold keeps first, last, rare values, counts and ranges),
 and RAG drops facts from documents irrelevant to the question — both by design.
@@ -743,8 +739,8 @@ The last row is the cost: most individual IDs become a range or a count. Lines c
 
 ### Video
 
-Selective decoding skips remote calls for frames similar to the previous one (~2.85x fewer calls
-on typical footage).
+Selective decoding skips remote calls for frames similar to the previous one. How many it
+skips depends on how static the footage is.
 
 ### At Scale (10,000 image queries with gpt-4o-mini, estimated)
 
@@ -792,23 +788,6 @@ tracker.export_report("usage_report.csv", fmt="csv")
 
 ---
 
-## Multi-Language Support
-
-```python
-from latent_gate import detect_language, MultiLanguageProcessor
-
-# Detect language
-lang = detect_language("Esto es un texto en español")
-print(f"Detected: {lang.name} ({lang.confidence:.0%})")
-
-# Process with auto-translation to English
-processor = MultiLanguageProcessor()
-text, lang_info = processor.process("Texto en español para analizar")
-print(f"Language: {lang_info.name}, Translated: {text[:100]}...")
-```
-
----
-
 ## Project Structure
 
 ```
@@ -830,12 +809,9 @@ latent-gate/
 │   ├── cost_tracker.py       # SQLite-based cost analytics
 │   ├── mcp_server.py         # MCP server (Model Context Protocol)
 │   ├── api_server.py         # FastAPI REST server
-│   ├── cli.py                # Command-line interface
-│   ├── logging_config.py     # Structured logging with rotation
-│   ├── plugin_system.py      # Custom processor plugins
-│   └── multilang.py          # Multi-language detection and translation
+│   └── cli.py                # Command-line interface
+├── .agents/skills/           # Prompt compression skill + scripts
 ├── integrations/
-│   ├── agent_skills/         # Prompt compression skill + scripts
 │   ├── vscode-extension/     # VS Code extension source
 │   ├── cursor/               # Cursor rules and MCP config
 │   ├── continue_dev/         # Continue.dev config
@@ -844,7 +820,7 @@ latent-gate/
 │   └── openai_functions/     # OpenAI/Anthropic function schemas
 ├── tests/                    # 240+ tests (unit + integration)
 ├── website/                  # React-based analytics dashboard & landing page
-├── deployments/              # Kubernetes Helm configs
+├── deployments/              # Prometheus + Grafana monitoring config
 ├── .github/workflows/        # CI + publish workflows
 ├── Dockerfile
 ├── docker-compose.yml
@@ -885,10 +861,8 @@ pytest tests/ -v
 ### Priority Areas
 
 - Additional vision model support (Florence-2, InternVL, Qwen-VL)
-- Custom similarity plugins for domain-specific use cases
 - WebSocket support for real-time streaming
 - Advanced cost analytics and optimization suggestions
-- Plugin development for specialized industries
 - Test coverage improvements
 - Documentation and examples
 
@@ -902,7 +876,7 @@ pytest tests/ -v
   title   = {LatentGate: Local-First Semantic Compression Pipeline},
   year    = {2026},
   url     = {https://github.com/KathanModh259/latent-gate},
-  version = {1.4.2}
+  version = {2.0.0}
 }
 ```
 

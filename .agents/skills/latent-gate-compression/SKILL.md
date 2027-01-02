@@ -2,8 +2,8 @@
 name: latent-gate-compression
 description: |
   Compress images, long prompts, conversations, and RAG documents locally
-  via Ollama before consuming LLM tokens. Reduces token usage by ~80%
-  on images and ~85% on text. Use proactively when:
+  via Ollama before consuming LLM tokens. Savings depend on the
+  content: repetitive logs shrink the most. Use proactively when:
   the user uploads images, processes long context, works with multiple
   RAG sources, or when approaching token limits.
 version: 0.3.0

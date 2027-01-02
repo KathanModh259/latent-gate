@@ -2,7 +2,6 @@
 // WebAssembly). Same code as the PyPI package, so the demo shows exactly what users get;
 // nothing is uploaded and there is no server to pay for or abuse.
 const PYODIDE_URL = 'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/';
-export const PACKAGE_VERSION = '1.4.2';
 
 let runtime = null;
 
@@ -22,11 +21,11 @@ export function loadOptimizer(onStatus = () => {}) {
     onStatus('Downloading the Python runtime (about 10 MB, first time only)…');
     await loadScript(`${PYODIDE_URL}pyodide.js`);
     const py = await window.loadPyodide({ indexURL: PYODIDE_URL });
-    onStatus(`Installing latent-gate ${PACKAGE_VERSION} from PyPI…`);
+    onStatus('Installing latent-gate from PyPI…');
     await py.loadPackage('micropip');
     // deps=False: the optimizer only needs the standard library
     await py.runPythonAsync(
-      `import micropip\nawait micropip.install("latent-gate==${PACKAGE_VERSION}", deps=False)`
+      'import micropip\nawait micropip.install("latent-gate", deps=False)'
     );
     py.runPython('import json\nfrom latent_gate.optimizer import TokenOptimizer');
     return py;

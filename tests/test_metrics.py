@@ -4,7 +4,7 @@ Tests cover:
   - Module initialization with/without prometheus_client
   - All recording functions (request, error, tokens, active, pipeline)
   - MetricsMiddleware ASGI middleware
-  - setup_metrics and get_metrics_app
+  - setup_metrics
   - Integration with FastAPI app mounting
 """
 
@@ -165,16 +165,6 @@ class TestSetupMetrics:
 
             result = setup_metrics()
             assert result is None
-
-    def test_get_metrics_app_alias(self):
-        """get_metrics_app should be an alias for setup_metrics."""
-        from latent_gate.metrics import get_metrics_app
-
-        with patch("latent_gate.metrics.setup_metrics") as mock_setup:
-            mock_setup.return_value = "metrics_app"
-            result = get_metrics_app()
-            assert result == "metrics_app"
-            mock_setup.assert_called_once()
 
 
 # ============================================================================

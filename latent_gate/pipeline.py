@@ -677,11 +677,6 @@ class LatentGatePipeline:
     # Offline-First & Fallback Decoder
     # ================================================================
 
-    def _decode_offline(self, compact_input: str, question: str) -> Tuple[str, dict]:
-        if self._offline_decoder:
-            return self._offline_decoder.decode(compact_input, question)
-        return self.remote_decoder.decode(compact_input, question)
-
     def _get_decoder(self):
         """Get the appropriate decoder (offline, remote, or fallback to Ollama)."""
         if self.config.offline_first and self._offline_decoder:
