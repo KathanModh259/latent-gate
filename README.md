@@ -58,7 +58,7 @@ claude mcp add --scope user latent-gate -- uvx --from "latent-gate[mcp,tokens]" 
 working); output is never larger than input; code blocks, URLs and quoted strings come back
 byte-for-byte; `level="lossless"` changes nothing but trailing/blank-line whitespace, JSON formatting and
 exact duplicates; source and config files read with `read_file_optimized` come back unchanged unless you
-ask for `aggressive` or a token budget. Lines with different words, quoted errors or URLs are never folded
+set a token budget, or use `aggressive` with a question. Lines with different words, quoted errors or URLs are never folded
 together, and the first line showing a rare value (one `status=500` among 200s) is kept.
 **What you trade at the default level:** log lines that differ only in numbers are folded to a few examples, counts
 and value ranges, even when other messages sit between them. Individual IDs and the exact order of folded lines are not kept;
@@ -686,7 +686,7 @@ How it works (safest stage first; see `latent_gate/optimizer.py`):
 2. **Lossless**: trailing/blank-line whitespace and Unicode cleanup, JSON minification (values untouched), duplicate folding
 3. **Log folding**: log lines differing only in numbers/ids, adjacent or not (per 500-line window) → first, last, rare values, counts and ranges
 4. **Filler**: pure pleasantries ("Hi!", "Thanks in advance!") and hedging phrases removed
-5. **Selection** (only over a budget, or `aggressive`): BM25 question-relevance + requirement cues,
+5. **Selection** (only over a budget, or `aggressive` with a question): BM25 question-relevance + requirement cues,
    original order preserved, the user's actual ask is never dropped
 
 Guarantees: output never has more tokens than input; same input → same output (so provider prompt
@@ -716,7 +716,7 @@ third of it. Baselines get the same token budget. The score is standard SQuAD F1
 | No text | 24.6 | 6.0 |
 
 Cutting to a third does cost accuracy: 9.7 points on HotpotQA (95% CI 3.8 to 15.6) and 8.1 on
-MeetingBank (3.0 to 14.6). It happens only with `aggressive` or a token budget, with the question passed in.
+MeetingBank (3.0 to 14.6). It happens only with a token budget, or with `aggressive` and a question.
 MeetingBank contexts too long for the model's 8K window were skipped (12 of 90 questions).
 
 **Real logs.** [Loghub](https://github.com/logpai/loghub): 16 systems, 2,000 lines each, 1.7M tokens, at

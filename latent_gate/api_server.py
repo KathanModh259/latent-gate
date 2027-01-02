@@ -69,6 +69,7 @@ from latent_gate.security import (
     PathAccessError,
     get_client_ip,
     redact_query_result,
+    sanitize_external_error,
     validate_image_path_access,
     validate_text_length,
     verify_api_key,
@@ -175,6 +176,7 @@ pipeline: Optional[LatentGatePipeline] = None
 start_time: float = 0.0
 query_count: int = 0
 total_tokens_saved: int = 0
+total_original_tokens: int = 0
 _request_counts: dict = defaultdict(list)  # IP -> [timestamps] for rate limiting
 RATE_LIMIT_WINDOW = 60  # seconds
 RATE_LIMIT_MAX = 100  # requests per window
@@ -252,23 +254,9 @@ async def lifespan(app: FastAPI):
 
 def _sanitize_error(e: Exception) -> str:
     """Convert exception to user-safe error message."""
-    if isinstance(e, PathAccessError):
-        return str(e)
-    if isinstance(e, FileNotFoundError):
-        return "The requested file was not found."
-    if isinstance(e, PermissionError):
-        return "Permission denied. Check your API key."
-    if isinstance(e, TimeoutError):
-        return "Request timed out. The server may be overloaded."
-    if isinstance(e, ConnectionError):
-        return "Unable to connect to the backend service. Please try again."
     if isinstance(e, RemoteDecodeError):
         return f"LLM provider error: {e}"
-    if isinstance(e, ValueError):
-        return f"Invalid input: {e}"
-    if isinstance(e, HTTPException):
-        return str(e.detail)
-    return "An internal error occurred. Please try again later."
+    return sanitize_external_error(e)
 
 
 def _path_access_http_error(e: PathAccessError) -> HTTPException:
@@ -321,11 +309,12 @@ async def _run_pipeline_call(func, *args, **kwargs):
 
 async def _record_query(result: dict) -> None:
     """Update process-local stats without racing concurrent requests."""
-    global query_count, total_tokens_saved
+    global query_count, total_tokens_saved, total_original_tokens
     async with app.state.stats_lock:
         query_count += 1
         if "tokens_saved" in result:
             total_tokens_saved += result["tokens_saved"]
+            total_original_tokens += result.get("original_tokens", 0)
     # Also record to Prometheus metrics
     record_tokens(
         input_tokens=result.get("original_tokens", 0) or result.get("tokens_estimated", 0),
@@ -619,7 +608,9 @@ async def get_stats(request: Request):
     return StatsResponse(
         total_queries=query_count,
         total_tokens_saved=total_tokens_saved,
-        average_compression_ratio=0.0,
+        average_compression_ratio=(
+            round(total_original_tokens / max(total_original_tokens - total_tokens_saved, 1), 2)
+        ),
         uptime_seconds=time.time() - start_time,
     )
 

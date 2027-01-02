@@ -13,8 +13,8 @@ budget) asks for them:
                messages sit between them (per 500-line window). Lines
                whose words, quoted text or URLs differ are never folded together,
                and the first line with a rare value (one 500 among 200s) is kept.
-  4. filler    Remove politeness/hedging phrases inside sentences.
-  5. select    Only when over a token budget: keep the sentences most relevant
+  4. filler    Remove politeness/hedging phrases inside sentences, and "sooooo" stretching.
+  5. select    Only with a token budget, or "aggressive" plus a question: keep the sentences most relevant
                to the question (BM25 + requirement cues), in original order.
 
 Guarantees:
@@ -32,6 +32,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import product
 from typing import Callable, List, Optional, Sequence, Tuple
 
 LEVELS = ("lossless", "balanced", "aggressive")
@@ -169,7 +170,7 @@ _APPRECIATE_RE = re.compile(
 _TRAILING_THANKS_RE = re.compile(
     r"\s*[,;–—-]\s*(?:thanks|thank you)(?: (?:so|very) much)?(?: in advance)?\s*[!.]*$", re.I
 )
-_WORD_FILLER_RE = re.compile(r"\b(?:kindly|please)\s+(?=[a-z])", re.I)
+_WORD_FILLER_RE = re.compile(r"\b(?:kindly|please)\s+([a-z])", re.I)
 _TRAILING_PLEASE_RE = re.compile(r",?\s*\bplease\b(?=\s*[.!?]*$)", re.I)
 _TO_ME_RE = re.compile(r"\b(explain|describe)\s+(?:to\s+)?me\b", re.I)
 _INTENSE_DETAIL_RE = re.compile(
@@ -189,11 +190,127 @@ _WORDY = [
     (re.compile(r"\bfor the purpose of\b", re.I), "for"),
     (re.compile(r"\bat this point in time\b", re.I), "now"),
     (re.compile(r"\bin the event that\b", re.I), "if"),
+    (re.compile(r"\bmake sure that\b", re.I), "make sure"),
+    (re.compile(r"\ball of the\b", re.I), "all the"),
+    (re.compile(r"\bas a result of this\b,?", re.I), "so"),
+    (re.compile(r"\b(and|but) in addition to that,?\s+(we|you|i)\b", re.I), r"\1 \2"),
+    (re.compile(r"\bin addition to that\b,?", re.I), "also"),
+    (re.compile(r"\ba wide (?:variety|range) of(?: different)?\b", re.I), "many"),
+    (re.compile(r"\ba large amount of\b", re.I), "much"),
+    (re.compile(r"\ba large number of\b", re.I), "many"),
+    (re.compile(r"\b(?:is|are|am) able to\b", re.I), "can"),
+    (re.compile(r"\bwhat (we|you|i) need to do is(?: to)?\b", re.I), r"\1 need to"),
+    (re.compile(r"\btake (?:a|some) (?:moment|minute|time) to\s+(\w)", re.I), r"\1"),
+    # "carefully read all of the following instructions and act as" -> "act as"
+    (
+        re.compile(
+            r"\b(?:carefully )?read (?:carefully )?(?:all (?:of )?)?(?:the following|these|the) "
+            r"(?:instructions|rules|guidelines)(?: carefully| below)? and (?=act as\b)(\w)",
+            re.I,
+        ),
+        r"\1",
+    ),
+    # Stacked emphasis: "Your primary, overarching, and most critical objective in this
+    # specific interaction is to" -> "Your primary objective is to"
+    (
+        re.compile(
+            r"\b(your|the) (\w+), (?:\w+, )*(?:and )?(?:most )?\w+ (objective|goal|task|job|aim)"
+            r"(?: in this (?:specific )?(?:interaction|conversation|chat))? is to\b",
+            re.I,
+        ),
+        r"\1 \2 \3 is to",
+    ),
+    (re.compile(r"\b(do not|don'?t|never),? under any circumstances?,?", re.I), r"\1"),
+    (re.compile(r"\b(before you) even think about (?:attempting|trying) to\b", re.I), r"\1"),
+    (
+        re.compile(r"\b(?:strictly )?adhere to the following (rules|instructions)\b", re.I),
+        r"follow these \1",
+    ),
+    (
+        re.compile(
+            r"\backnowledge that you understand (?:these|the|my) (?:instructions|rules) "
+            r"by (?:immediately )?(?=\w+ing\b)",
+            re.I,
+        ),
+        "start by ",
+    ),
+    (re.compile(r"\b(any) (?:form|kind|type|sort) of\b", re.I), r"\1"),
+    (re.compile(r"\b((?:any|no)\b[^.?!,;]{1,40}?) whatsoever\b", re.I), r"\1"),
+    (re.compile(r"\bevery single\b", re.I), "every"),
+    (re.compile(r"\byou are required to\b", re.I), "you must"),
+    (re.compile(r"\bone additional time\b", re.I), "once more"),
+    (re.compile(r"\ball rolled into one(?: persona)?\b", re.I), "in one"),
+    (re.compile(r"\bensure that\b", re.I), "ensure"),
 ]
+# Sentence openers that carry no information; the sentence starts at what follows
+_OPENER_RE = re.compile(
+    r"(^\s*(?:[-*•]\s+|\d+[.)]\s+)?|(?<=[.!?] ))"
+    r"(?:i (?:just )?(?:wanted|want|would like) to (?:quickly )?(?:reach out|touch base|follow up)"
+    r"(?: and (?:touch base|follow up))?(?= (?:regarding|about|on)\b)|"
+    r"as you (?:may |might |probably )?(?:already )?know,|basically,|honestly,|"
+    r"furthermore,|moreover,|additionally,|"
+    r"(?:hi|hello|hey)(?: there)?,? how are you(?: doing)?[?!.,]*)\s*(\w)",
+    re.I,
+)
+# "I think it would be great if everyone could review X" -> "everyone should review X";
+# "it would be great if you could explain X" -> "explain X"
+_WOULD_BE_GREAT_RE = re.compile(
+    r"\b(?:i think (?:that )?)?it would be (?:really |very )?(?:great|nice|good|helpful) "
+    r"if (?:(everyone|we|they) could\b|you could (?:please )?(\w))",
+    re.I,
+)
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:!?])(?=\s|$)")  # not ".env", ":8080"
 _DUP_COMMA_RE = re.compile(r",(?:\s*,)+")
 _COMMA_BEFORE_END_RE = re.compile(r",\s*([.!?])")
 _MULTI_SPACE_RE = re.compile(r"(?<=\S) {2,}")
+
+
+def _match_case(old: str, new: str) -> str:
+    return new[:1].upper() + new[1:] if old[:1].isupper() else new
+
+
+# Aggressive only. Articles before a lowercase word ("The Who", "vitamin A", "a to z"
+# stay), and intensifiers unless negated ("not very fast" is not "not fast").
+_ARTICLE_RE = re.compile(r"\b([Aa]n?|[Tt]he)\s+(?!(?:to|and|or|is|in|of|are|as)\b)([a-z])")
+_INTENSIFIER_RE = re.compile(
+    r"(?<!\bnot )\b(?:really|very|quite|basically|actually|simply|essentially|"
+    r"extremely|incredibly|extraordinarily|deeply|relentlessly|thoroughly|absolutely|truly)"
+    r" +(?=[a-z])"
+)
+
+
+def _telegraph(line: str) -> str:
+    """Drop words a model does not need to read: articles and intensifiers."""
+    s = _ARTICLE_RE.sub(lambda m: _match_case(m.group(1), m.group(2)), line)
+    return _INTENSIFIER_RE.sub("", s)
+
+
+# "sooooo", "HELLLLOOOO": no English word has one letter four times in a row. Words touching
+# digits or symbols (keys, hashes, hex) are left alone, and so are DNA sequences and words
+# made of a single letter ("AAAA" records, "xxxx" masks).
+_STRETCHED_RE = re.compile(r"(?<![\w+/=.@\\-])(?=[a-z]*([a-z])\1{3})[a-z]+(?![\w+/=@\\-])", re.I)
+_RUN_RE = re.compile(r"([a-z])\1{3,}", re.I)
+_DNA_RE = re.compile(r"[ACGTUN]+$")
+_SHOUT_RE = re.compile(r"(?<=\w)(?:!{2,}|\?{2,})(?=\s|$)")
+_OFTEN_STRETCHED = frozenset(
+    "hello hi hey hiya please thanks thank welcome bye goodbye good great nice cool love yes yeah "
+    "no nope so very really much long too wow help stop wait now come look need want sorry".split()
+)
+
+
+def _unstretch(m) -> str:
+    word = m.group()
+    if len(set(word.lower())) == 1 or _DNA_RE.match(word):
+        return word
+    runs = _RUN_RE.findall(word)
+    # The known word if there is one ("HELLLLOOOO" -> "HELLO"), else two of each letter,
+    # which still reads as what was typed
+    for sizes in product((1, 2), repeat=min(len(runs), 6)):
+        left = iter(sizes)
+        guess = _RUN_RE.sub(lambda r: r.group(1) * next(left, 2), word)
+        if guess.lower() in _OFTEN_STRETCHED:
+            return guess
+    return _RUN_RE.sub(r"\1\1", word)
 
 
 def strip_filler_phrases(line: str) -> str:
@@ -214,18 +331,29 @@ def strip_filler_phrases(line: str) -> str:
          what the main differences are between TCP and UDP protocols?"
         -> "Explain in detail the main differences between TCP and UDP protocols?"
     """
-    s = _HEDGE_RE.sub(" ", line)
+    s = _STRETCHED_RE.sub(_unstretch, line)
+    s = _SHOUT_RE.sub(lambda m: m.group()[0], s)
+    s = _HEDGE_RE.sub(" ", s)
     s = _TRAILING_HEDGE_RE.sub("", s)
     s = _APPRECIATE_RE.sub("", s)
     s = _TRAILING_THANKS_RE.sub("", s)
+    s = _OPENER_RE.sub(lambda m: m.group(1) + m.group(2).upper(), s)
     s = _LEAD_RE.sub(lambda m: m.group(1) + m.group(2).upper(), s)
-    s = _WORD_FILLER_RE.sub("", s)
+    s = _WOULD_BE_GREAT_RE.sub(
+        # The match may start with "I", so its capital only counts at a sentence start
+        lambda m: _match_case(
+            "A" if re.search(r"(?:^|[.!?])\s*$", m.string[: m.start()]) else "a",
+            f"{m.group(1)} should" if m.group(1) else m.group(2),
+        ),
+        s,
+    )
+    s = _WORD_FILLER_RE.sub(lambda m: _match_case(m.group(), m.group(1)), s)
     s = _TRAILING_PLEASE_RE.sub("", s)
     s = _TO_ME_RE.sub(r"\1", s)
     s = _INTENSE_DETAIL_RE.sub(r"in \1", s)
     s = _WHAT_ARE_RE.sub(r"\1\2 \3 \4", s)
     for rx, repl in _WORDY:
-        s = rx.sub(repl, s)
+        s = rx.sub(lambda m, repl=repl: _match_case(m.group(), m.expand(repl)), s)
     # Tidy what the removals left behind, without touching leading indentation
     s = _MULTI_SPACE_RE.sub(" ", s)
     s = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", s)
@@ -374,6 +502,17 @@ _TEMPLATE_RE = re.compile(
 )
 
 
+def _unwrap(text: str) -> str:
+    """
+    Drop the quote marks around a whole pasted prompt: they would hide its first words
+    from the filler stage. Short one-line quotes are protected spans and stay.
+    """
+    s = text.strip()
+    if len(s) > 300 and s[0] == s[-1] == '"' and s.count('"') == 2:
+        return s[1:-1]
+    return text
+
+
 def _pre_normalize(text: str) -> str:
     """Safe everywhere, including inside code."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -433,6 +572,8 @@ def _collapse_line_runs(
             items.append(_Line(line, raw, all_lines_are_logs or _is_log(raw)))
     if not templated:
         return [it.render() for it in items]
+    if not all_lines_are_logs:
+        _mark_repeating_output(items)
 
     # Lines naming an id from the question are what the reader is looking for
     pins = [w for w in _ID_RE.findall(question) if len(w) >= 3]
@@ -441,6 +582,36 @@ def _collapse_line_runs(
     for i in range(0, len(items), _LOG_WINDOW):
         out.extend(_fold_logs(items[i : i + _LOG_WINDOW], pins))
     return out
+
+
+def _shape(line: str) -> str:
+    return _TEMPLATE_RE.sub("#", " ".join(line.split()))
+
+
+# A list item, table row or markup, or too few words to be a log message
+_NOT_MESSAGE_RE = re.compile(r"^\s*(?:[-*+•|#<>{}\[]|\d+[.)] )|^\s*\S+(?:\s+\S+){0,2}\s*$")
+
+
+def _mark_repeating_output(items: List["_Line"]) -> None:
+    """
+    Program output without timestamps or levels: several message shapes, each repeated many
+    times. One repeated shape alone could be a list of facts, so it is left as it is.
+    """
+    shapes = {}
+    for it in items:
+        raw = it.raw
+        if not (
+            it.log
+            or _NOT_MESSAGE_RE.search(raw)
+            or _CODE_LINE_RE.search(raw)
+            or _CSV_ROW_RE.match(raw)
+        ):
+            shapes.setdefault(_shape(raw), []).append(it)
+    repeated = [g for shape, g in shapes.items() if "#" in shape and len(g) >= 20]
+    if len(repeated) >= 3:
+        for group in repeated:
+            for it in group:
+                it.log = True
 
 
 @dataclass
@@ -489,7 +660,7 @@ def _fold_logs(items: List[_Line], pins: Sequence[str] = ()) -> List[str]:
     groups = {}
     for i, it in enumerate(items):
         if it.log and len(it.raw.strip()) >= 12:
-            groups.setdefault(_TEMPLATE_RE.sub("#", " ".join(it.raw.split())), []).append(i)
+            groups.setdefault(_shape(it.raw), []).append(i)
 
     dropped, markers = set(), {}
     for idx in groups.values():
@@ -613,8 +784,20 @@ _PLEASANTRY_RE = re.compile(
     r"(?:hi|hello|hey|greetings|good (?:morning|afternoon|evening))"
     r"(?: there| all| everyone| team| guys| folks)?"
     r"|(?:thanks|thank you|thx|many thanks|cheers)(?: (?:so|very) much)?(?: in advance)?"
-    r"(?: for (?:your|the|any) help)?"
-    r"|i hope (?:you'?re|you are|this (?:message |email )?finds you) (?:doing )?(?:well|good|great)"
+    r"(?: for (?:your|the|any|all your) (?:help|time|support|consideration|attention)"
+    r"(?: and (?:help|time|support|consideration|attention))?)?"
+    r"(?:,? i (?:really |greatly )?appreciate it)?"
+    r"|thanks again(?:,? you'?re the best)?"
+    r"|(?:i(?:'m| am) )?looking forward to (?:your (?:reply|response)|hearing from you)"
+    r"(?: (?:soon|at your earliest convenience))?"
+    r"|(?:please )?(?:don'?t|do not) hesitate to (?:let me know|reach out|contact me|ask)"
+    r"(?: if you have any (?:questions|concerns)(?: or (?:questions|concerns))?)?(?: whatsoever)?"
+    r"|(?:please )?let me know if you have any (?:questions|concerns)"
+    r"(?: or (?:questions|concerns))?(?: whatsoever)?"
+    r"|i(?:'m| am) working on (?:a|this) project"
+    r"|(?:i'?m working on (?:a|this) project(?: and)? )?i was wondering if you could "
+    r"(?:(?:possibly|please) )*help me(?: out)?(?: with (?:something|this))?"
+    r"|i hope (?:you'?re|you are|this (?:message |email |note )?finds you) (?:doing )?(?:well|good|great)"
     r"|(?:any|your) help (?:would be|is|will be) (?:greatly |much |really )?appreciated"
     r"|(?:best|kind|warm) regards|regards|sincerely"
     r")[\s!.,:;)(-]*$",
@@ -627,14 +810,17 @@ def _drop_pleasantries(line: str) -> str:
     return " ".join(kept)
 
 
-def _apply_filler(text: str) -> str:
+def _apply_filler(text: str, telegraph: bool = False) -> str:
     blocks = []
     for block in text.split("\n\n"):
         if not _is_code(block):
             out = []
             for ln in block.split("\n"):
                 if ln.strip() and not (_CODE_LINE_RE.search(ln) or _is_log(ln)):
-                    ln = strip_filler_phrases(_drop_pleasantries(ln))
+                    # Twice: removing a hedge can leave a sentence that is pure courtesy
+                    ln = _drop_pleasantries(strip_filler_phrases(_drop_pleasantries(ln)))
+                    if telegraph:
+                        ln = _telegraph(ln)
                     if not ln.strip():
                         continue
                 out.append(ln)
@@ -894,9 +1080,11 @@ class TokenOptimizer:
     Levels:
       lossless    whitespace/JSON/duplicate folding only — meaning is unchanged
       balanced    + log-run folding and filler-phrase removal (default)
-      aggressive  + question-aware sentence selection to `target_ratio` (default 0.5)
+      aggressive  + articles and intensifiers removed; with a `question`, also sentence
+                  selection to `target_ratio` (default 0.5)
 
-    `max_tokens` (any level) enables selection whenever the text is over budget.
+    `max_tokens` or `target_ratio` (any level) enables selection whenever the text is
+    over budget. Without one of these or a question, no sentence with content is dropped.
     `source=True` marks the text as a source/config file: it is returned unchanged
     unless selection runs, because any edit could change what the file means.
     """
@@ -946,6 +1134,8 @@ class TokenOptimizer:
             secs = list(texts)
             measure("source", secs)
         else:
+            if lossy:
+                texts = [_unwrap(t) for t in texts]
             secs = [_protect(_pre_normalize(t), vault, self.level, question) for t in texts]
             secs = [_normalize_prose(t, inner_spaces=lossy) for t in secs]
             secs = [
@@ -960,10 +1150,13 @@ class TokenOptimizer:
             ]
             measure("lossless+collapse" if lossy else "lossless", secs)
             if lossy:
-                secs = [_normalize_prose(_apply_filler(s)) for s in secs]
+                telegraph = self.level == "aggressive"
+                secs = [_normalize_prose(_apply_filler(s, telegraph)) for s in secs]
                 measure("filler", secs)
 
-        if not max_tokens and self.level == "aggressive":
+        # Without a question or a budget there is no telling which sentences matter: in a
+        # prompt they are all instructions, and dropping some changes the task.
+        if not max_tokens and self.level == "aggressive" and question.strip():
             target_ratio = target_ratio or DEFAULT_AGGRESSIVE_RATIO
         budget = max_tokens or (int(original_tokens * target_ratio) if target_ratio else 0)
         dropped = 0

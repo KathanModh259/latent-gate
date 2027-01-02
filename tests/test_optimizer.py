@@ -146,9 +146,11 @@ def test_selection_respects_budget_and_keeps_relevant_sentences():
     assert r.units_dropped > 0
 
 
-def test_aggressive_defaults_to_half_budget():
-    r = TokenOptimizer("aggressive").optimize(LONG_DOC)
+def test_aggressive_selects_half_only_with_a_question():
+    opt = TokenOptimizer("aggressive")
+    r = opt.optimize(LONG_DOC, question="What is the refund policy?")
     assert r.optimized_tokens <= r.original_tokens * 0.5 + 1
+    assert opt.optimize(LONG_DOC).units_dropped == 0
 
 
 def test_selection_never_drops_code_blocks():
@@ -257,6 +259,121 @@ def test_aggressive_never_drops_the_ask():
     )
     out = TokenOptimizer("aggressive").optimize(text).text
     assert "Build a REST API in FastAPI." in out
+
+
+EMAIL = (
+    "Hi team,\n\nI hope this email finds you well. I just wanted to quickly reach out and touch base "
+    "regarding the upcoming product launch that we have scheduled for March 15. As you may already "
+    "know, we are planning on releasing version 3.2 of the mobile app, and I think that it would be "
+    "really great if everyone could please take a moment to review the release checklist before "
+    "Friday. Basically, what we need to do is make sure that all of the critical bugs are fixed, and "
+    "in addition to that, we also need to make sure that the documentation has been updated. Please "
+    "don't hesitate to let me know if you have any questions or concerns whatsoever.\n\n"
+    "Thank you so much for your time and consideration!\n\nBest regards,\nPriya"
+)
+
+
+@pytest.mark.parametrize("level", ["balanced", "aggressive"])
+def test_everyday_email_loses_courtesy_not_content(level):
+    r = TokenOptimizer(level).optimize(EMAIL)
+    assert r.optimized_tokens <= r.original_tokens * 0.5
+    for fact in ("March 15", "3.2", "Friday", "checklist", "bugs", "documentation", "Priya"):
+        assert fact in r.text
+    assert "and everyone should review" in r.text
+    for filler in ("finds you well", "hesitate", "Thank you", "As you may"):
+        assert filler not in r.text
+
+
+INTERVIEW = (
+    '"Hello! I would really appreciate it if you could please take a moment to carefully read all '
+    "of the following instructions and act as an extraordinarily curious investigative journalist "
+    "and business consultant all rolled into one persona. Your primary, overarching, and most "
+    "critical objective in this specific interaction is to thoroughly interrogate me before you "
+    "even think about attempting to solve my problem or offer any form of advice whatsoever.\n"
+    "Please make sure that you do NOT, under any circumstances, provide me with a final answer. "
+    "Instead, you must strictly adhere to the following rules:\n\n"
+    "1. Ask me exactly 7 questions.\n2. Question 1 must target my true hidden motive.\n\n"
+    "Furthermore, ensure that your tone is sharp. After I reply, you are required to grill me one "
+    "additional time on the vaguest answer, and only then deliver an action plan as a Markdown "
+    "checklist. Please acknowledge that you understand these instructions by immediately asking "
+    'the 7 questions based on this topic: I want to launch a side hustle."'
+)
+
+
+@pytest.mark.parametrize("level", ["balanced", "aggressive"])
+def test_long_prompt_keeps_every_instruction(level):
+    r = TokenOptimizer(level).optimize(INTERVIEW)
+    assert r.units_dropped == 0 and r.optimized_tokens <= r.original_tokens * 0.75
+    assert r.text.startswith("Act as")
+    for part in (
+        "investigative journalist",
+        "business consultant",
+        "interrogate me before you solve my problem",
+        "do NOT provide me with",
+        "follow these rules:",
+        "1. Ask me exactly 7 questions.",
+        "2. Question 1 must target my true hidden motive.",
+        "you must grill me once more",
+        "only then deliver",
+        "Markdown checklist",
+        "Start by asking",
+        "based on this topic: I want to launch",
+        "side hustle.",
+    ):
+        assert part in r.text, part
+
+
+def test_aggressive_never_empties_a_short_message():
+    out = (
+        TokenOptimizer("aggressive")
+        .optimize(
+            "hello how are you i want to build a website for my business can you help me please"
+        )
+        .text
+    )
+    assert "build website for my business" in out
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["The Who played live.", "It is not very fast.", "Sort it from a to z.", "Use vitamin A."],
+)
+def test_aggressive_keeps_names_negation_and_letters(line):
+    assert TokenOptimizer("aggressive").optimize(line).text == line
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("hEEEEEEEEEEEEEEEEEEEEEEEKLLLLLLLLLLLLLLLOOOOOOOOOOOOOOOOOOOOO", "hEEKLLOO"),
+        ("HELLLLLOOOOOO world is the program", "HELLO world is the program"),
+        ("This is soooooo slow!!!!!!", "This is so slow!"),
+        ("Make it cooooool and hmmmmm", "Make it cool and hmm"),
+        ("Pleaseeeee fix the login bug", "Fix the login bug"),
+    ],
+)
+def test_stretched_words_shrink(text, want):
+    assert TokenOptimizer("balanced").optimize(text).text == want
+    assert TokenOptimizer("lossless").optimize(text).text == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Add an AAAA record for the site",
+        "Mask it as xxxxxxxx in the output",
+        "Find GATTTTACA in the sequence",
+        "The key is abcddddd9f and sk-aaaabbbb",
+        "Use `heeeeello` as the name",
+        "Open www.fooooo.com/aaaab",
+    ],
+)
+def test_stretch_rule_leaves_data_alone(text):
+    assert TokenOptimizer("balanced").optimize(text).text == text
+
+
+def test_hello_world_is_not_a_greeting():
+    assert "Hello world" in TokenOptimizer("balanced").optimize("Hello world is the program.").text
 
 
 def test_log_summary_keeps_ranges_of_varying_fields():

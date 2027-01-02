@@ -178,6 +178,7 @@ class VideoProcessor:
             # Extract frames
             logger.info(f"Extracting frames from {video_path}")
             frame_paths = self.extract_frames(video_path, tmpdir, progress_callback)
+            extraction_ms = (time.time() - start_time) * 1000
 
             if not frame_paths:
                 raise ValueError("No frames extracted from video")
@@ -198,7 +199,7 @@ class VideoProcessor:
                 "results": results,
                 "statistics": stats,
                 "timing": {
-                    "extraction_ms": 0,  # TODO: Track extraction time
+                    "extraction_ms": round(extraction_ms, 1),
                     "processing_ms": sum(r["timing"]["total_ms"] for r in results),
                     "total_ms": round(total_time * 1000, 1),
                 },

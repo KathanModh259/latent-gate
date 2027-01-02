@@ -9,7 +9,6 @@ class TestSemanticPayload:
         p = SemanticPayload()
         assert p.scene_description == ""
         assert p.objects_detected == []
-        assert p.confidence == 0.0
         assert p.is_empty()
 
     def test_with_data(self):
@@ -43,14 +42,13 @@ class TestSemanticPayload:
         p = SemanticPayload()
         compact = p.to_compact_prompt()
         assert compact == ""
-        assert p.estimated_token_count == 10  # base estimate
+        assert p.estimated_token_count == 0  # nothing to send, nothing to pay for
 
     def test_to_dict_and_from_dict(self):
         p = SemanticPayload(
             scene_type="indoor",
             scene_description="Office space",
             objects_detected=["desk", "monitor"],
-            confidence=0.85,
         )
         d = p.to_dict()
         assert isinstance(d, dict)
@@ -59,7 +57,7 @@ class TestSemanticPayload:
         p2 = SemanticPayload.from_dict(d)
         assert p2.scene_type == p.scene_type
         assert p2.objects_detected == p.objects_detected
-        assert p2.confidence == p.confidence
+        assert p2.objects_detected == p.objects_detected
 
     def test_from_dict_ignores_extra_fields(self):
         d = {

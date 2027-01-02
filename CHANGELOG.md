@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`aggressive` dropped the point and kept the courtesy**: on an everyday email it deleted the
+  date and the task and kept "don't hesitate to let me know"; a single sentence came back empty.
+  From a 425-token prompt it deleted the persona, the topic and the follow-up steps. Whole
+  sentences are now dropped only when you give a question or a token budget.
+  `aggressive` now also drops articles and intensifiers
+- **`estimate_cost()` crashed** with a missing `savings_pct`. It now takes the saving you measured
+  and assumes none by default. Free local models no longer report "100% saved"
+- **Image descriptions could be the prompt's own template** (`"obj1"`, `"1 sentence"`): the vision
+  model is now asked for plain text. Results no longer carry `extraction_confidence`, which was a
+  fixed number and not a measurement
+- **Stretched words were kept letter by letter**: `HELLLLLOOOOO` now becomes `HELLO`, `sooooo`
+  becomes `so`, and `!!!!!!` becomes `!`. Keys, hashes, hex and DNA sequences are left alone
+- **Ordinary writing barely shrank**: more courtesy sentences, openers ("As you may already know,")
+  and wordy phrases are removed. The test email goes from 149 to 66 tokens with every fact kept
 - **Different errors were folded into one line**: log lines whose quoted text or URLs differed
   (`reason="disk full"` / `reason="OOM killed"`) counted as "similar", so the distinct values
   vanished. Lines are now compared by their real content

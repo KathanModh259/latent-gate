@@ -386,20 +386,6 @@ class TestResultBuilder:
         assert "original_tokens" not in result  # Not set if 0
         assert "compression_ratio" not in result
 
-    def test_low_confidence_warning(self, pipeline):
-        """Low extraction confidence should be noted in the result."""
-        pipeline.selective_decoder.call_count = 0
-        result = pipeline._build_result(
-            answer="ans",
-            compact_prompt="cp",
-            tokens_estimated=10,
-            was_cached=False,
-            payload_dict={"confidence": 0.45, "scene_type": "outdoor"},
-            input_type="image",
-        )
-
-        assert result["extraction_confidence"] == 0.45
-
     def test_result_contains_dedup_stats(self, pipeline):
         """Result should contain dedup statistics."""
         pipeline.selective_decoder.call_count = 0
@@ -486,4 +472,9 @@ class TestEstimateCost:
         assert result["output_tokens"] == 200
         assert "estimated_cost" in result
         assert "savings_per_query" in result
-        assert "savings_percentage" in result
+        assert result["savings_percentage"] == 0  # nothing measured, nothing claimed
+
+    def test_estimate_cost_uses_the_measured_saving(self, pipeline):
+        r = pipeline.estimate_cost("openai", "gpt-4o-mini", 100_000, 0, savings_pct=50)
+        assert r["compressed_cost"] == pytest.approx(r["estimated_cost"] / 2, abs=1e-6)
+        assert r["savings_per_query"] > 0

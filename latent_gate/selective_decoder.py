@@ -1,8 +1,7 @@
 """
 Selective Decoder — Only call the expensive remote LLM when semantics change.
 
-Inspired by VL-JEPA's selective decoding mechanism which achieved ~2.85x
-reduction in decoding operations while maintaining similar performance.
+Inspired by VL-JEPA's selective decoding mechanism.
 
 For video streams: instead of calling the API for every frame, we compare
 consecutive SemanticPayloads and skip the API call if the scene hasn't
@@ -145,7 +144,10 @@ class SelectiveDecoder:
 
     def _jaccard_similarity(self, p1: SemanticPayload, p2: SemanticPayload) -> float:
         """Compute weighted Jaccard similarity across key fields."""
-        sim_objects = self._jaccard(p1.objects_detected, p2.objects_detected)
+        if p1.objects_detected or p2.objects_detected:
+            sim_objects = self._jaccard(p1.objects_detected, p2.objects_detected)
+        else:  # nothing listed for either image is not evidence that they match
+            sim_objects = self._jaccard(p1.scene_description.split(), p2.scene_description.split())
         sim_actions = self._jaccard(p1.actions_activities, p2.actions_activities)
         sim_scene = 1.0 if p1.scene_type == p2.scene_type else 0.0
         sim_colors = self._jaccard(p1.dominant_colors, p2.dominant_colors)

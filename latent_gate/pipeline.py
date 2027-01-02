@@ -631,8 +631,14 @@ class LatentGatePipeline:
         return self.text_processor.compress_prompt(text)
 
     def estimate_cost(
-        self, provider: str = "", model: str = "", input_tokens: int = 0, output_tokens: int = 0
+        self,
+        provider: str = "",
+        model: str = "",
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        savings_pct: float = 0.0,
     ) -> dict:
+        """Cost of one query. `savings_pct` is the input saving you measured (0-100)."""
         from latent_gate.cost_tracker import CostTracker
 
         provider = provider or self.config.remote_provider
@@ -644,6 +650,7 @@ class LatentGatePipeline:
             avg_output_tokens=output_tokens,
             provider=provider,
             model=model,
+            savings_pct=savings_pct,
         )
         return {
             "provider": provider,
@@ -815,15 +822,6 @@ class LatentGatePipeline:
                 latency_ms=round(latency, 1),
             )
 
-        confidence = None
-        if isinstance(payload_dict, dict) and "confidence" in payload_dict:
-            confidence = payload_dict["confidence"]
-        elif input_type == "image+text" and "image" in payload_dict:
-            confidence = payload_dict["image"].get("confidence")
-
-        if confidence is not None and confidence < 0.70:
-            logger.warning(f"Low extraction confidence: {confidence:.2f}")
-
         result = {
             "answer": answer,
             "compact_prompt": compact_prompt,
@@ -832,7 +830,6 @@ class LatentGatePipeline:
             "token_source": token_source,
             "was_cached": was_cached,
             "payload": payload_dict,
-            "extraction_confidence": confidence,
             "input_type": input_type,
             "selective_decoding_stats": self.selective_decoder.stats,
             "offline_first": self.config.offline_first,

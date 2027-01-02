@@ -5,11 +5,12 @@ This is the VL-JEPA 'embedding' equivalent: a structured, compact
 representation of visual input that captures task-relevant semantics
 while abstracting away surface-level details.
 
-Instead of sending ~1000 tokens (image description) to a cloud LLM,
-we send this ~150-200 token structured payload.
+Instead of sending the image to a cloud LLM, we send this short text.
 """
 
 from dataclasses import dataclass, field, asdict
+
+from latent_gate.optimizer import count_tokens
 
 
 @dataclass
@@ -29,7 +30,6 @@ class SemanticPayload:
     text_in_image: str = ""
     dominant_colors: list = field(default_factory=list)
     scene_type: str = ""  # indoor/outdoor/document/chart/etc.
-    confidence: float = 0.0
 
     # ---- Metadata ----
     extraction_model: str = ""
@@ -65,7 +65,7 @@ class SemanticPayload:
         compact = " | ".join(parts)
         # Update estimated token count if not already set by the pipeline
         if self.estimated_token_count == 0:
-            self.estimated_token_count = len(compact.split()) + 10  # rough estimate
+            self.estimated_token_count = count_tokens(compact)
         return compact
 
     def to_dict(self) -> dict:
