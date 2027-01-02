@@ -1,6 +1,5 @@
 """Tests for LocalProcessor helper methods (no Ollama required)."""
 
-import json
 import pytest
 from latent_gate.config import PipelineConfig
 from latent_gate.local_processor import LocalProcessor
@@ -12,42 +11,30 @@ class TestLocalProcessorHelpers:
         config = PipelineConfig(enable_caching=False)
         self.processor = LocalProcessor(config)
 
-    def test_clean_json_with_markdown_fences(self):
-        raw = """```json
-{"scene_type": "indoor", "objects": ["table"]}
-```"""
-        cleaned = self.processor._clean_json_output(raw)
-        data = json.loads(cleaned)
-        assert data["scene_type"] == "indoor"
+    def test_predict_splits_description_and_lists(self):
+        payload = self.processor.predict(
+            'A kitchen with a sign\nthat reads "OPEN".\n'
+            "Objects: stove, fridge, table.\n**Actions:** cooking\nColors: white, brown"
+        )
+        assert payload.scene_description == 'A kitchen with a sign that reads "OPEN".'
+        assert payload.objects_detected == ["stove", "fridge", "table"]
+        assert payload.actions_activities == ["cooking"]
+        assert payload.dominant_colors == ["white", "brown"]
+        assert payload.extraction_model == self.processor.config.vision_model
 
-    def test_clean_json_already_clean(self):
-        raw = '{"scene_type": "outdoor"}'
-        cleaned = self.processor._clean_json_output(raw)
-        data = json.loads(cleaned)
-        assert data["scene_type"] == "outdoor"
+    def test_predict_treats_none_as_empty(self):
+        payload = self.processor.predict("A wall.\nObjects: wall\nActions: None\nColors: none")
+        assert payload.objects_detected == ["wall"]
+        assert payload.actions_activities == []
+        assert payload.dominant_colors == []
 
-    def test_clean_json_with_whitespace(self):
-        raw = '   \n  {"key": "value"}  \n  '
-        cleaned = self.processor._clean_json_output(raw)
-        data = json.loads(cleaned)
-        assert data["key"] == "value"
-
-    def test_parse_restructured_output(self):
-        text = """SCENE: indoor
-DESC: A kitchen with appliances
-OBJECTS: stove, fridge, table
-ACTIONS: cooking
-TEXT: none"""
-        payload = self.processor._parse_restructured_output(text)
-        assert payload.scene_type == "indoor"
-        assert "kitchen" in payload.scene_description
-        assert "stove" in payload.objects_detected
-        assert "cooking" in payload.actions_activities
-
-    def test_parse_restructured_empty(self):
-        payload = self.processor._parse_restructured_output("")
-        assert payload.scene_type == ""
+    def test_predict_keeps_a_reply_without_lists(self):
+        payload = self.processor.predict("  Just a photo of a dog.  ")
+        assert payload.scene_description == "Just a photo of a dog."
         assert payload.objects_detected == []
+
+    def test_predict_empty_reply(self):
+        assert self.processor.predict("").is_empty()
 
     def test_encode_image_file_not_found(self):
         with pytest.raises(FileNotFoundError):

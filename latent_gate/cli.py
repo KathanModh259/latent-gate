@@ -153,7 +153,7 @@ def main():
         default="balanced",
         choices=["lossless", "balanced", "aggressive"],
         help="Token optimizer level: lossless (meaning unchanged), balanced (default), "
-        "aggressive (question-aware sentence selection to ~50%%)",
+        "aggressive (also drops articles; with a question, keeps the most relevant ~50%%)",
     )
     parser.add_argument(
         "--deterministic",

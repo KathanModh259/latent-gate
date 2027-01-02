@@ -3,12 +3,10 @@ Local Processor — X-Encoder + Predictor (runs on Ollama, FREE)
 
 Speed Optimizations:
   1. Uses FastClient (connection pooling + keep_alive)
-  2. Shorter extraction prompt (fewer output tokens = faster)
-  3. Concurrent image encoding while model processes
-  4. Smart JSON parsing (avoids fallback LLM call when possible)
+  2. One short model call per image
 """
 
-import json
+import re
 import base64
 import time
 import logging
@@ -22,6 +20,8 @@ from latent_gate.fast_client import FastClient
 
 logger = logging.getLogger("latent_gate.local")
 
+_LIST_LINE_RE = re.compile(r"^[\s*]*(Objects|Actions|Colors)[\s*]*:[\s*]*", re.I | re.M)
+
 
 class LocalProcessor:
     """
@@ -32,14 +32,13 @@ class LocalProcessor:
       Predict:  Raw extraction → Structured SemanticPayload
     """
 
-    # OPTIMIZED: Shorter prompt = fewer tokens generated = faster response
-    EXTRACTION_PROMPT = """Extract image info as JSON only:
-{"scene_type":"indoor/outdoor/document/chart/photo/other","scene_description":"1 sentence","objects":["obj1","obj2"],"spatial_layout":["rel1"],"actions":["action1"],"text_visible":"any text","colors":["color1","color2"]}"""
-
-    RESTRUCTURE_PROMPT = """Extract from this analysis:
-{raw_text}
-
-Format: SCENE:<type>|DESC:<1 line>|OBJECTS:<list>|ACTIONS:<list>|TEXT:<text>"""
+    # Plain text on purpose: given a JSON template, llava:7b copied the template back
+    # ("obj1", "1 sentence"), and in forced-JSON mode it invented or skipped visible text.
+    EXTRACTION_PROMPT = (
+        "Describe this image in two sentences. Quote any text you can read.\n"
+        "Then write three more lines, each a short comma-separated list, "
+        "starting with Objects:, Actions: and Colors:"
+    )
 
     def __init__(self, config: PipelineConfig, client: FastClient = None):
         self.config = config
@@ -123,7 +122,7 @@ Format: SCENE:<type>|DESC:<1 line>|OBJECTS:<list>|ACTIONS:<list>|TEXT:<text>"""
             model=self.config.vision_model,
             prompt=self.EXTRACTION_PROMPT,
             images=[image_b64],
-            max_tokens=self.config.max_local_summary_tokens * 3,
+            max_tokens=self.config.max_local_summary_tokens,
         )
 
         logger.debug(f"X-Encoder output ({len(raw_output)} chars)")
@@ -134,62 +133,20 @@ Format: SCENE:<type>|DESC:<1 line>|OBJECTS:<list>|ACTIONS:<list>|TEXT:<text>"""
     # ----------------------------------------------------------------
 
     def predict(self, raw_extraction: str) -> SemanticPayload:
-        """
-        Predictor: Compress raw vision output into SemanticPayload.
-        Tries fast JSON parse first, falls back to LLM only if needed.
-        """
-        logger.info("Predictor: Structuring extraction")
-
-        payload = SemanticPayload()
-
-        # --- Fast path: Direct JSON parse ---
-        try:
-            cleaned = self._clean_json_output(raw_extraction)
-            data = json.loads(cleaned)
-
-            payload.scene_type = str(data.get("scene_type", ""))
-            payload.scene_description = str(data.get("scene_description", ""))
-            payload.objects_detected = list(data.get("objects", []))
-            payload.spatial_relationships = list(data.get("spatial_layout", []))
-            payload.actions_activities = list(data.get("actions", []))
-            payload.text_in_image = str(data.get("text_visible", ""))
-            payload.dominant_colors = list(data.get("colors", []))
-            payload.confidence = 0.85
-
-            logger.info("Predictor: JSON parsed (fast path)")
-
-        except (json.JSONDecodeError, KeyError, TypeError) as e:
-            # --- Medium path: Try to extract JSON from mixed output ---
-            json_extracted = self._extract_json_from_text(raw_extraction)
-            if json_extracted:
-                try:
-                    data = json.loads(json_extracted)
-                    payload.scene_type = str(data.get("scene_type", ""))
-                    payload.scene_description = str(data.get("scene_description", ""))
-                    payload.objects_detected = list(data.get("objects", []))
-                    payload.spatial_relationships = list(data.get("spatial_layout", []))
-                    payload.actions_activities = list(data.get("actions", []))
-                    payload.text_in_image = str(data.get("text_visible", ""))
-                    payload.dominant_colors = list(data.get("colors", []))
-                    payload.confidence = 0.75
-                    logger.info("Predictor: JSON extracted from mixed output (medium path)")
-                except (json.JSONDecodeError, KeyError, TypeError):
-                    json_extracted = None
-
-            if not json_extracted:
-                # --- Slow path: Use LLM to restructure ---
-                logger.warning(f"JSON parse failed ({e}), using Predictor LLM (slow path)")
-                prompt = self.RESTRUCTURE_PROMPT.format(raw_text=raw_extraction[:500])
-                structured = self.client.ollama_generate(
-                    model=self.config.text_smart_model,
-                    prompt=prompt,
-                    max_tokens=200,
-                )
-                payload = self._parse_restructured_output(structured)
-                payload.confidence = 0.60
-
-        payload.extraction_model = self.config.vision_model
-        return payload
+        """Split the model's reply into a description and its Objects/Actions/Colors lists."""
+        text, *rest = _LIST_LINE_RE.split(raw_extraction.strip())
+        lists = {}
+        for label, items in zip(rest[::2], rest[1::2]):
+            items = items.strip().split("\n")[0].strip(" .")
+            found = [x.strip() for x in items.split(",") if x.strip()]
+            lists.setdefault(label.lower(), [] if found in (["none"], ["None"]) else found)
+        return SemanticPayload(
+            scene_description=" ".join(text.split()),
+            objects_detected=lists.get("objects", []),
+            actions_activities=lists.get("actions", []),
+            dominant_colors=lists.get("colors", []),
+            extraction_model=self.config.vision_model,
+        )
 
     # ----------------------------------------------------------------
     # Full Local Pipeline
@@ -224,51 +181,4 @@ Format: SCENE:<type>|DESC:<1 line>|OBJECTS:<list>|ACTIONS:<list>|TEXT:<text>"""
             f"Local done: ~{payload.estimated_token_count} tokens, "
             f"{payload.extraction_time_ms:.0f}ms"
         )
-        return payload
-
-    # ----------------------------------------------------------------
-    # Helpers
-    # ----------------------------------------------------------------
-
-    @staticmethod
-    def _clean_json_output(text: str) -> str:
-        """Strip markdown code fences and whitespace."""
-        text = text.strip()
-        if text.startswith("```"):
-            lines = text.split("\n")
-            lines = [line for line in lines if not line.strip().startswith("```")]
-            text = "\n".join(lines)
-        return text.strip()
-
-    @staticmethod
-    def _extract_json_from_text(text: str) -> str:
-        """Try to find a JSON object embedded in mixed text output."""
-        # Find first { and last }
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            return text[start : end + 1]
-        return ""
-
-    @staticmethod
-    def _parse_restructured_output(text: str) -> SemanticPayload:
-        """Parse the fallback pipe-delimited format."""
-        payload = SemanticPayload()
-        # Support both newline and pipe delimiters
-        parts = text.replace("|", "\n").split("\n")
-        for part in parts:
-            part = part.strip()
-            upper = part.upper()
-            if upper.startswith("SCENE:"):
-                payload.scene_type = part.split(":", 1)[1].strip()
-            elif upper.startswith("DESC:"):
-                payload.scene_description = part.split(":", 1)[1].strip()
-            elif upper.startswith("OBJECTS:"):
-                raw = part.split(":", 1)[1].strip()
-                payload.objects_detected = [o.strip() for o in raw.split(",") if o.strip()]
-            elif upper.startswith("ACTIONS:"):
-                raw = part.split(":", 1)[1].strip()
-                payload.actions_activities = [a.strip() for a in raw.split(",") if a.strip()]
-            elif upper.startswith("TEXT:"):
-                payload.text_in_image = part.split(":", 1)[1].strip()
         return payload

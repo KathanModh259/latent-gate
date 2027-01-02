@@ -103,14 +103,14 @@ def sanitize_external_error(exc: Exception) -> str:
     if isinstance(exc, PathAccessError):
         return str(exc)
     if isinstance(exc, PermissionError):
-        return "Permission denied."
+        return "Permission denied. Check your API key."
     if isinstance(exc, TimeoutError):
-        return "Request timed out."
+        return "Request timed out. The server may be overloaded."
     if isinstance(exc, ConnectionError):
-        return "Unable to connect to the backend service."
+        return "Unable to connect to the backend service. Please try again."
     if isinstance(exc, ValueError):
         return f"Invalid input: {exc}"
-    return "An error occurred while processing the request."
+    return "An internal error occurred. Please try again later."
 
 
 def validate_text_length(text: str, field_name: str = "text") -> None:

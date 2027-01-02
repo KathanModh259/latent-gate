@@ -167,8 +167,6 @@ class FastClient:
     ) -> str:
         """
         Optimized Ollama generate call with session reuse + keep_alive.
-
-        ~30-50% faster than creating a new connection each time.
         """
         url = f"{self.config.ollama_base_url}/api/generate"
 

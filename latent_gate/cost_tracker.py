@@ -399,6 +399,8 @@ class CostTracker:
         avg_output_tokens: int = 200,
         provider: str = "openai",
         model: str = "gpt-4o-mini",
+        *,
+        savings_pct: float,
     ) -> Dict[str, Any]:
         """
         Project costs based on usage patterns.
@@ -409,6 +411,7 @@ class CostTracker:
             avg_output_tokens: Average output tokens per query
             provider: LLM provider
             model: Model name
+            savings_pct: Input tokens saved on your own data (0-100), as measured
 
         Returns:
             Cost projection dictionary.
@@ -422,8 +425,7 @@ class CostTracker:
         monthly_cost = daily_cost * 30
         yearly_cost = daily_cost * 365
 
-        # With compression (assuming 80% reduction)
-        compressed_input = avg_input_tokens * 0.2
+        compressed_input = avg_input_tokens * (1 - savings_pct / 100)
         compressed_cost = self._calculate_cost(provider, model, compressed_input, avg_output_tokens)
         compressed_daily = compressed_cost * daily_queries
 
@@ -455,7 +457,12 @@ class CostTracker:
                 "weekly": round((daily_cost - compressed_daily) * 7, 4),
                 "monthly": round((daily_cost - compressed_daily) * 30, 2),
                 "yearly": round((daily_cost - compressed_daily) * 365, 2),
-                "percentage": round((1 - compressed_cost / max(cost_per_query, 0.000001)) * 100, 2),
+                # A free model has nothing to save, which is 0%, not 100%
+                "percentage": (
+                    round((1 - compressed_cost / cost_per_query) * 100, 2)
+                    if cost_per_query
+                    else 0.0
+                ),
             },
         }
 

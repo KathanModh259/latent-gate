@@ -124,7 +124,8 @@ def _all_tools() -> list[types.Tool]:
         "enum": _LEVELS,
         "default": "balanced",
         "description": "lossless = meaning unchanged; balanced = also folds log runs and "
-        "removes filler; aggressive = also keeps only the most relevant sentences (~50%)",
+        "removes filler; aggressive = also drops articles, and with a question keeps only the most "
+        "relevant sentences (~50%)",
     }
     return [
         types.Tool(
@@ -135,7 +136,7 @@ def _all_tools() -> list[types.Tool]:
                 "INSTEAD of reading large files directly: pretty-printed JSON shrinks "
                 "~30% losslessly and logs typically ~80% (similar lines are folded with counts "
                 "and value ranges kept, so name any ID you need in `question`; distinct errors and rare values stay visible). Source and "
-                "config files come back unchanged unless you use aggressive or max_tokens. "
+                "config files come back unchanged unless you use max_tokens, or aggressive with a question. "
                 "Pass `question` to focus selection on what you need. Works offline, "
                 "no Ollama or API key required."
             ),

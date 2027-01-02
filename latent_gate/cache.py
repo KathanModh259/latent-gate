@@ -20,6 +20,9 @@ logger = logging.getLogger("latent_gate.cache")
 
 _MAX_MEMORY_CACHE_SIZE = 500
 
+# Bump when the extraction prompt or payload changes, so old results are not reused
+_CACHE_VERSION = b"2"
+
 
 class PayloadCache:
     """
@@ -39,7 +42,7 @@ class PayloadCache:
 
     def _get_cache_key(self, image_path: str) -> str:
         """Generate a cache key from the image file's content hash."""
-        hasher = hashlib.sha256()
+        hasher = hashlib.sha256(_CACHE_VERSION)
         with open(image_path, "rb") as f:
             for chunk in iter(lambda: f.read(8192), b""):
                 hasher.update(chunk)
